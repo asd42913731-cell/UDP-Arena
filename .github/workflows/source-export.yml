@@ -60,6 +60,19 @@ jobs:
             Write-Host "Created updated source bundle: $newZip"
           }
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate server and room tests
+        shell: pwsh
+        run: |
+          python -m py_compile _source_inspection/client.py _source_inspection/launcher.py _source_inspection/server.py
+          if ($LASTEXITCODE -ne 0) { throw 'Python syntax validation failed.' }
+          python _source_inspection/tests/test_server_room.py
+          if ($LASTEXITCODE -ne 0) { throw 'Room regression tests failed.' }
+
       - name: Commit export or updated bundle
         shell: pwsh
         run: |
