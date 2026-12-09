@@ -904,7 +904,8 @@ def main():
                           and room_start_button.collidepoint(event.pos)):
                         if name_editing:
                             commit_room_name()
-                        send(net, server, {"type": "join_game", "id": my_id})
+                        send(net, server, {"type": "join_game", "id": my_id,
+                                                  "name": name_buffer.strip()[:16]})
                     elif (room_state == "results" and late_join_waiting
                           and room_start_button.collidepoint(event.pos)):
                         room_status_message = "本局已結束，請等待下一局開始。"
