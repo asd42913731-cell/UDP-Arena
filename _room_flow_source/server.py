@@ -324,6 +324,9 @@ def handle_packet(data, address, now):
         # round. Do not restart the timer or reset anybody else's score.
         if room_state != "playing" or p.get("in_game", True):
             return
+        requested_name = " ".join(str(data.get("name", "")).split())[:16]
+        if requested_name:
+            p["name"] = requested_name
         p["in_game"] = True
         p["hp"] = PLAYER_MAX_HP
         p["kills"] = 0
