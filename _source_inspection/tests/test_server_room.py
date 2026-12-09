@@ -89,7 +89,7 @@ server.handle_packet({'type':'kick_player','id':b_id,'target_id':a_id},B,108)
 assert a_id not in server.players
 assert server.host_id==b_id
 server.handle_packet({'type':'join'},A,109)
-new_id = next(pid for pid in server.players if pid != b_id)
+new_id = next(pid for pid in server.players if pid not in (b_id, c_id, d_id))
 assert server.players[new_id]['slot']==0
 
 # If the host leaves, the earliest remaining player takes over.
