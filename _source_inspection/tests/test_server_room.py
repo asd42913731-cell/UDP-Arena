@@ -46,10 +46,20 @@ server.handle_packet({'type':'set_settings','id':a_id,'time_limit_min':1,'kill_l
 assert server.room_settings == {'time_limit_min':1,'kill_limit':5}
 server.handle_packet({'type':'start_game','id':a_id},A,104)
 assert server.room_state=='playing'
-# New endpoints cannot enter after a round has already started.
+# A new endpoint can join during a live round without resetting the round.
 C=('10.0.0.3',5000)
+old_round_ends_at = server.round_ends_at
 server.handle_packet({'type':'join'},C,104.2)
-assert len(server.players)==2 and server.sock.sent[-1][0].get('code')=='round_running'
+c_id = next(pid for pid in server.players if pid not in (a_id, b_id))
+assert len(server.players)==3
+assert server.players[c_id]['name']=='Player3'
+assert server.room_state=='playing'
+assert server.round_ends_at==old_round_ends_at
+assert server.players[c_id]['kills']==0 and server.players[c_id]['deaths']==0
+assert server.players[c_id]['invulnerable_until'] > 104.2
+live_state = server.snapshot(110)
+assert abs(live_state['remaining_seconds'] - 54.0) < 1e-6
+assert any(q['id']==c_id for q in live_state['players'])
 assert server.players[a_id]['kills']==0 and server.players[b_id]['deaths']==0
 
 # First player reaching the kill target ends the round and creates sorted results.
@@ -57,6 +67,15 @@ server.players[a_id]['kills']=5
 server.update_game(1/30,105)
 assert server.room_state=='results'
 assert server.last_results[0]['id']==a_id
+
+# A new player may also enter during the results screen and will be present next round.
+D=('10.0.0.4',5000)
+server.handle_packet({'type':'join'},D,105.1)
+d_id = next(pid for pid in server.players if pid not in (a_id, b_id, c_id))
+assert server.room_state=='results'
+assert len(server.players)==4
+assert server.players[d_id]['name']=='Player4'
+assert server.players[d_id]['kills']==0 and server.players[d_id]['deaths']==0
 
 # Host returns room to lobby; room settings remain available for next match.
 server.handle_packet({'type':'next_round','id':a_id},A,106)
@@ -75,12 +94,16 @@ assert server.players[new_id]['slot']==0
 
 # If the host leaves, the earliest remaining player takes over.
 server.handle_packet({'type':'leave','id':b_id},B,110)
+assert server.host_id==c_id
+server.handle_packet({'type':'leave','id':c_id},C,111)
+assert server.host_id==d_id
+server.handle_packet({'type':'leave','id':d_id},D,112)
 assert server.host_id==new_id
 
 # A fresh single-player room can begin with time-only rules and ends on time.
-server.handle_packet({'type':'leave','id':new_id},A,111)
+server.handle_packet({'type':'leave','id':new_id},A,113)
 assert server.host_id is None
-server.handle_packet({'type':'join'},A,112)
+server.handle_packet({'type':'join'},A,114)
 solo_id = next(iter(server.players))
 assert server.players[solo_id]['name']=='Player1'
 server.handle_packet({'type':'set_settings','id':solo_id,'time_limit_min':1,'kill_limit':None},A,113)
@@ -93,4 +116,4 @@ assert len(server.last_results)==1
 server.handle_packet({'type':'leave','id':solo_id},A,176)
 assert server.room_state=='lobby' and server.host_id is None
 
-print('PASS: join order names, host-only settings/start, rename, round start, kill-limit end, results, next-round lobby, host transfer, kick/rejoin, single-player time-limit end')
+print('PASS: join order names, host-only settings/start, rename, mid-round join and spawn protection, preserved timer/rules, results-screen join, next-round lobby, host transfer, kick/rejoin, single-player time-limit end')
