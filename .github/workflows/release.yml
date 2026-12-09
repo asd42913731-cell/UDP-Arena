@@ -14,16 +14,30 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Extract the prepared source bundle
+      - name: Extract current source and retained game assets
         shell: pwsh
         run: |
-          $bundle = Join-Path $PWD 'UDP_Arena_GitHub_Starter.zip'
-          if (!(Test-Path $bundle)) { throw 'Upload UDP_Arena_GitHub_Starter.zip to the repository root first.' }
-          Expand-Archive -Path $bundle -DestinationPath (Join-Path $PWD 'source') -Force
-          $sourceDir = Join-Path $PWD 'source\udp_arena_windows_release'
-          foreach ($file in @('client.py','launcher.py','server.py','ruins_background.png','installer.iss')) {
-            if (!(Test-Path (Join-Path $sourceDir $file))) { throw "Missing required source file: $file" }
-            Copy-Item (Join-Path $sourceDir $file) (Join-Path $PWD $file) -Force
+          $sourceBundle = Join-Path $PWD 'UDP_Arena_MultiServer_Source.zip'
+          $assetBundle = Join-Path $PWD 'UDP_Arena_GitHub_Starter.zip'
+          if (!(Test-Path $sourceBundle)) { throw 'Missing UDP_Arena_MultiServer_Source.zip. Upload the updated Client/Server/Launcher source bundle to the repository root.' }
+          if (!(Test-Path $assetBundle)) { throw 'Missing UDP_Arena_GitHub_Starter.zip. It contains the original background image and installer settings.' }
+
+          Expand-Archive -Path $sourceBundle -DestinationPath (Join-Path $PWD 'current_source') -Force
+          Expand-Archive -Path $assetBundle -DestinationPath (Join-Path $PWD 'retained_assets') -Force
+
+          $sourceDir = Join-Path $PWD 'current_source\UDP_Arena_MultiServer_Source'
+          $assetDir = Join-Path $PWD 'retained_assets\udp_arena_windows_release'
+
+          foreach ($file in @('client.py','launcher.py','server.py')) {
+            $path = Join-Path $sourceDir $file
+            if (!(Test-Path $path)) { throw "Missing updated source file: $file" }
+            Copy-Item $path (Join-Path $PWD $file) -Force
+          }
+
+          foreach ($file in @('ruins_background.png','installer.iss')) {
+            $path = Join-Path $assetDir $file
+            if (!(Test-Path $path)) { throw "Missing retained game asset: $file" }
+            Copy-Item $path (Join-Path $PWD $file) -Force
           }
 
       - name: Set up Python
@@ -91,21 +105,19 @@ jobs:
           UDP Arena Server - Windows
           ==========================
 
-          1. Run UDP-Arena-Server-vX.Y.Z.exe. Keep the console window open.
-          2. The server listens on UDP port 5000 on all network interfaces by default.
-          3. Allow the app through Windows Firewall, or create an inbound UDP 5000 rule.
-          4. For players outside your home network, forward UDP port 5000 on your router
-             to this PC's fixed/reserved LAN IPv4 address.
-          5. Players connect using this server network's public IPv4 address.
-          6. To stop the server, close its console window or press Ctrl+C.
+          1. Use the in-game "建立伺服器" option; the Launcher downloads and verifies this Server EXE automatically.
+          2. The Server console opens separately and must remain open while hosting.
+          3. It listens on UDP port 5000 on all network interfaces by default.
+          4. Allow inbound UDP port 5000 in Windows Firewall.
+          5. For internet play, reserve a fixed LAN IPv4 for the host PC and forward UDP port 5000 on the router to that PC.
+          6. Players connect using the host network's public IPv4 address or domain.
+          7. To stop the server, close its console window or press Ctrl+C.
 
-          Same PC client: use 127.0.0.1
-          Same LAN clients: use this PC's private LAN IPv4 address
-          Internet clients: use the router's public IPv4 address
+          Same PC client: 127.0.0.1
+          Same LAN clients: host PC's private LAN IPv4
+          Internet clients: router's public IPv4
 
-          If the router WAN IPv4 differs from the public IPv4, or is in a CGNAT range,
-          inbound port forwarding may not work; ask the ISP for a public IPv4 or host
-          the server on a public VPS.
+          If router WAN IPv4 differs from public IPv4, or is in a CGNAT range, inbound port forwarding may not work.
           '@ | Set-Content -Encoding utf8 (Join-Path $releaseDir 'UDP-Arena-Server-Setup-Guide.txt')
 
       - name: Publish GitHub Release assets
