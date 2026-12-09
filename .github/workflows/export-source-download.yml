@@ -1,0 +1,24 @@
+name: Export v1.0.7 source ZIP for download
+
+on:
+  push:
+    paths:
+      - ".github/workflows/export-source-download.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  export-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Upload updated source bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: UDP-Arena-v1.0.7-source
+          path: "UDP_Arena_MultiServer_Source (8).zip"
+          if-no-files-found: error
+          retention-days: 7
