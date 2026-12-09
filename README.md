@@ -1,46 +1,60 @@
 # UDP Arena
 
-Windows desktop multiplayer arena game built with Python + Pygame and UDP networking. Default server port: UDP 5000.
+UDP 多人競技遊戲，Windows 桌面版。使用 Python + Pygame 作為遊戲客戶端，Client 與 Server 透過 IPv4 UDP 傳輸遊戲資料，預設連接埠為 UDP 5000。
 
-## Release assets
+## 玩家安裝方式
 
-Each published GitHub Release builds these Windows downloads:
+玩家只需要下載並安裝 GitHub Release 裡的 `UDP-Arena-Setup-vX.Y.Z.exe`。不需要另外安裝 Python 或 Pygame。
 
-- `UDP-Arena-Setup-vX.Y.Z.exe`: Client launcher installer. Players install this on their gaming PC.
-- `UDP-Arena-Server-vX.Y.Z.exe`: Standalone server executable. The host installs/runs this on the PC that hosts the match. Python and Pygame are not required on the host PC.
-- `ArenaClient-vX.Y.Z.zip`: Client payload downloaded automatically by the Launcher.
-- `manifest.json`: Version, package URL and SHA-256 for client updates.
-- `UDP-Arena-Server-Setup-Guide.txt`: Server startup and network setup notes.
+Launcher 每次啟動會檢查最新正式 GitHub Release；有新版 Client 時會下載 Client ZIP、驗證 SHA-256、安裝並啟動。
 
-## How to host a game
+## 多伺服器功能（新版）
 
-1. Download the `UDP-Arena-Server-vX.Y.Z.exe` asset on the host PC.
-2. Run it and keep the server console window open. It listens on UDP 5000 on all interfaces by default.
-3. Allow inbound UDP port 5000 in Windows Firewall.
-4. For internet play, reserve a fixed LAN IPv4 for the host PC and forward UDP port 5000 on the router to that PC.
-5. Client players install `UDP-Arena-Setup-vX.Y.Z.exe` and connect to the server address:
-   - Same PC as server: `127.0.0.1`
-   - Same LAN: host PC's private LAN IPv4
-   - Outside the LAN: router's public IPv4 address or domain
+Launcher 提供兩個主要入口：
 
-If the router's WAN IPv4 differs from the public IPv4, or the WAN IPv4 is in a CGNAT range, inbound port forwarding may not work. Ask the ISP for a public IPv4 or host the server on a public VPS.
+- **加入伺服器**：輸入朋友提供的 IP／網域與連接埠（預設 5000），查詢伺服器名稱、人數、上限及密碼需求。成功加入後才會保存到本機清單。
+- **建立伺服器**：設定伺服器名稱、可選加入密碼、最大玩家數（2～4）。Launcher 會從同一個 GitHub Release 自動下載 Server EXE，並使用 Release SHA-256 驗證；下載一次後會快取在本機，下次建立不必重複下載。
 
-## Client automatic updates
+已保存的伺服器可以直接「加入」或「刪除」。刪除只會移除本機清單紀錄，不會關閉遠端伺服器。無法探測到的伺服器會顯示離線並保留，避免短暫斷線造成紀錄遺失。
 
-The Launcher checks the latest public, non-prerelease GitHub Release each time it starts. It downloads the Client ZIP, validates SHA-256, installs the version under the current Windows user's LocalAppData folder, and launches the client.
+可選擇在本機記住伺服器密碼。Windows 使用 DPAPI 加密，綁定目前 Windows 帳戶；不會以明文寫入伺服器清單。密碼驗證使用 PBKDF2-HMAC-SHA256 衍生金鑰和一次性 HMAC challenge-response；密碼不會直接出現在 UDP 封包中。遊戲資料本身仍是 UDP JSON，並非加密通道。
 
-The server executable is currently distributed as a separately versioned Release asset. Update the server when publishing a compatible server/client release, especially when the UDP packet protocol changes.
+## Server 運作方式
 
-## Build and release
+玩家電腦只要安裝 Client。第一次按「建立伺服器」時，Launcher 會自動下載同版本的 `UDP-Arena-Server-vX.Y.Z.exe`，驗證後保存並啟動。Server 會開啟獨立控制台，主機需要保持該視窗運作。伺服器電腦不需要安裝 Python 或 Pygame。
 
-1. Keep `UDP_Arena_GitHub_Starter.zip` in the repository root. It contains the game source and assets used by the workflow.
-2. Commit changes to the `.github/workflows/release.yml` workflow on `main`.
-3. Create and publish a new GitHub Release from the latest `main` commit with a new tag such as `v1.0.1`.
-4. GitHub Actions builds the Client, Launcher, Windows installer and standalone Server EXE, then attaches the release assets.
-5. Verify the workflow succeeds and test the server/client connection before distributing widely.
+## 網路設定
 
-## Notes
+- Server 預設監聽 `0.0.0.0:5000/UDP`。
+- 同一台電腦的 Client 使用 `127.0.0.1`。
+- 同一區域網路的玩家使用主機的私人 LAN IPv4。
+- 不同網路的玩家使用主機網路的公開 IPv4 或網域。
+- 外網連線需要允許 Windows 防火牆 UDP 5000，並將路由器 UDP 5000 轉發到主機固定的 LAN IPv4。
+- 若路由器 WAN IPv4 與公開 IPv4 不同，或 WAN 位址在 CGNAT 範圍，傳統連接埠轉發可能不可行；可向 ISP 申請公開 IPv4，或改用公開 VPS。
+- 目前不提供中央伺服器目錄；玩家需要從房主取得 IP／網域後手動加入。
 
-- Repository visibility is Public; repository source files and public Release assets can be downloaded by anyone.
-- SHA-256 confirms that the downloaded Client payload matches the published manifest; it is not a substitute for code signing.
-- The server executable runs as a console program. Closing its window or pressing Ctrl+C stops the server.
+## 本機資料位置
+
+- 設定：`%LOCALAPPDATA%\UDP Arena\settings.json`
+- 已保存伺服器：`%LOCALAPPDATA%\UDP Arena\servers.json`
+- Client 版本：`%LOCALAPPDATA%\UDP Arena\versions\`
+- Server 版本：`%LOCALAPPDATA%\UDP Arena\server_versions\`
+
+## 原始碼與建置
+
+- `UDP_Arena_MultiServer_Source.zip`：目前 Client、Server、Launcher 與繁體中文說明原始碼。
+- `UDP_Arena_GitHub_Starter.zip`：保留的原始美術與安裝設定資產，提供未修改的 `ruins_background.png` 及 `installer.iss`。
+
+請將兩個 ZIP 保留在 Repository 根目錄。GitHub Actions 從 MultiServer ZIP 取得最新的三個 Python 程式，從 Starter ZIP 取得背景圖片及安裝設定，然後在 Windows runner 建置 Client、Launcher、安裝程式與 Server EXE。
+
+發布新版本時，從最新 `main` 建立並發布新 tag（例如 `v1.0.2`）。GitHub Actions 成功後，Release 會包含：
+
+- `UDP-Arena-Setup-vX.Y.Z.exe`：第一次安裝用。
+- `ArenaClient-vX.Y.Z.zip`：Launcher 自動更新用。
+- `manifest.json`：版本及 SHA-256。
+- `UDP-Arena-Server-vX.Y.Z.exe`：建立伺服器時由 Launcher 自動下載。
+- `UDP-Arena-Server-Setup-Guide.txt`：伺服器網路設定說明。
+
+## 測試狀態
+
+目前多伺服器 Client/Server 程式已完成 Python 語法檢查，以及 UDP server query、密碼 challenge-response、正確／錯誤密碼和加入流程測試。尚未完成 Windows 桌面 Tkinter UI、DPAPI、PyInstaller 安裝程式、多人外網連線的端對端實機驗收。GitHub Actions 建置成功不等於已完成所有實機測試。
