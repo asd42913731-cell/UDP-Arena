@@ -42,10 +42,10 @@ Launcher 提供兩個主要入口：
 
 ## 原始碼與建置
 
-- `UDP_Arena_MultiServer_Source.zip`：目前 Client、Server、Launcher 與繁體中文說明原始碼。
+- `UDP_Arena_MultiServer_Source*.zip`：目前 Client、Server、Launcher 與繁體中文說明原始碼。若上傳時 GitHub 自動加上 `(1)`、`(2)` 等尾碼，建置流程會自動選擇編號最大的 ZIP。
 - `UDP_Arena_GitHub_Starter.zip`：保留的原始美術與安裝設定資產，提供未修改的 `ruins_background.png` 及 `installer.iss`。
 
-請將兩個 ZIP 保留在 Repository 根目錄。GitHub Actions 從 MultiServer ZIP 取得最新的三個 Python 程式，從 Starter ZIP 取得背景圖片及安裝設定，然後在 Windows runner 建置 Client、Launcher、安裝程式與 Server EXE。
+請將 MultiServer ZIP 與 Starter ZIP 保留在 Repository 根目錄。若要上傳新版 MultiServer ZIP，不必先刪除舊檔；GitHub Actions 會從 `UDP_Arena_MultiServer_Source*.zip` 中選擇編號最大的 ZIP，並從 Starter ZIP 取得背景圖片及安裝設定，然後在 Windows runner 建置 Client、Launcher、安裝程式與 Server EXE。
 
 發布新版本時，從最新 `main` 建立並發布新 tag（例如 `v1.0.2`）。GitHub Actions 成功後，Release 會包含：
 
