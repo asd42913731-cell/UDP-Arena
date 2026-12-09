@@ -60,7 +60,7 @@ def clamp(value, low, high):
 def random_spawn(exclude_id=None):
     """Choose a fresh random world position, separated from other living players."""
     others = [p for pid, p in players.items()
-              if pid != exclude_id and p["hp"] > 0]
+              if pid != exclude_id and p["hp"] > 0 and p.get("in_game", True)]
     for _ in range(2000):
         x = random.uniform(PLAYER_RADIUS + 35, WORLD_WIDTH - PLAYER_RADIUS - 35)
         y = random.uniform(PLAYER_RADIUS + 35, WORLD_HEIGHT - PLAYER_RADIUS - 35)
@@ -123,6 +123,7 @@ def add_player(_requested_name, address, now):
     players[pid] = {
         "id": pid, "name": f"Player{slot + 1}", "address": address,
         "slot": slot, "join_sequence": join_sequence,
+        "in_game": False,
         "x": float(x), "y": float(y), "hp": PLAYER_MAX_HP,
         "kills": 0, "deaths": 0, "last_seen": now,
         "respawn_at": 0.0,
@@ -174,7 +175,7 @@ def finish_round(now):
     if room_state != "playing":
         return
     ranked = sorted(
-        players.values(),
+        (p for p in players.values() if p.get("in_game", True)),
         key=lambda p: (-int(p.get("kills", 0)), int(p.get("deaths", 0)), p.get("join_sequence", 0))
     )
     last_results = [
@@ -210,6 +211,7 @@ def snapshot(now=None):
              "deaths": p["deaths"], "max_hp": PLAYER_MAX_HP,
              "alive": p["hp"] > 0, "slot": p.get("slot", 0),
              "invulnerable": time.monotonic() < p.get("invulnerable_until", 0.0),
+             "in_game": p.get("in_game", True),
              "join_sequence": p.get("join_sequence", 0)}
             for p in players.values()
         ],
@@ -317,6 +319,24 @@ def handle_packet(data, address, now):
             p["name"] = value
         return
 
+    if kind == "join_game":
+        # A late entrant confirms from the room before becoming part of this
+        # round. Do not restart the timer or reset anybody else's score.
+        if room_state != "playing" or p.get("in_game", True):
+            return
+        p["in_game"] = True
+        p["hp"] = PLAYER_MAX_HP
+        p["kills"] = 0
+        p["deaths"] = 0
+        p["respawn_at"] = 0.0
+        p["invulnerable_until"] = now + RESPAWN_INVULNERABILITY_SECONDS
+        p["x"], p["y"] = random_spawn(exclude_id=pid)
+        p["input"] = {"up": False, "down": False, "left": False, "right": False,
+                      "shoot": False, "aim": 0.0}
+        p["last_shot"] = 0.0
+        print(f"[JOIN-GAME] {p['name']} entered the active match")
+        return
+
     if kind == "set_settings":
         if pid != host_id or room_state not in ("lobby", "results"):
             return
@@ -344,6 +364,7 @@ def handle_packet(data, address, now):
         bullets = []
         last_results = []
         for player in players.values():
+            player["in_game"] = True
             player["hp"] = PLAYER_MAX_HP
             player["kills"] = 0
             player["deaths"] = 0
@@ -380,7 +401,7 @@ def handle_packet(data, address, now):
             remove_player(target_id, "was kicked")
         return
 
-    if kind == "input" and room_state == "playing":
+    if kind == "input" and room_state == "playing" and p.get("in_game", True):
         inp = data.get("keys", {})
         p["input"] = {
             "up": bool(inp.get("up")), "down": bool(inp.get("down")),
@@ -396,6 +417,8 @@ def update_game(dt, now):
         return
 
     for pid, p in list(players.items()):
+        if not p.get("in_game", True):
+            continue
         if p["hp"] <= 0:
             if now >= p["respawn_at"]:
                 p["hp"] = PLAYER_MAX_HP
@@ -434,7 +457,7 @@ def update_game(dt, now):
             continue
         hit = False
         for pid, p in players.items():
-            if pid == b["owner"] or p["hp"] <= 0:
+            if pid == b["owner"] or p["hp"] <= 0 or not p.get("in_game", True):
                 continue
             if math.hypot(p["x"] - b["x"], p["y"] - b["y"]) <= PLAYER_RADIUS + BULLET_RADIUS:
                 if now < p.get("invulnerable_until", 0.0):
@@ -455,7 +478,10 @@ def update_game(dt, now):
     bullets = alive_bullets
 
     kill_limit = room_settings.get("kill_limit")
-    if kill_limit and any(int(p.get("kills", 0)) >= int(kill_limit) for p in players.values()):
+    if kill_limit and any(
+        int(p.get("kills", 0)) >= int(kill_limit)
+        for p in players.values() if p.get("in_game", True)
+    ):
         finish_round(now)
         return
     time_limit = room_settings.get("time_limit_min")
