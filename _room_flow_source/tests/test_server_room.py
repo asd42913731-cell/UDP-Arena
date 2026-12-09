@@ -46,7 +46,8 @@ server.handle_packet({'type':'set_settings','id':a_id,'time_limit_min':1,'kill_l
 assert server.room_settings == {'time_limit_min':1,'kill_limit':5}
 server.handle_packet({'type':'start_game','id':a_id},A,104)
 assert server.room_state=='playing'
-# A new endpoint can join during a live round without resetting the round.
+assert all(player.get('in_game') is True for player in server.players.values())
+# A new endpoint enters the room first and waits for explicit confirmation.
 C=('10.0.0.3',5000)
 old_round_ends_at = server.round_ends_at
 server.handle_packet({'type':'join'},C,104.2)
@@ -56,10 +57,18 @@ assert server.players[c_id]['name']=='Player3'
 assert server.room_state=='playing'
 assert server.round_ends_at==old_round_ends_at
 assert server.players[c_id]['kills']==0 and server.players[c_id]['deaths']==0
-assert server.players[c_id]['invulnerable_until'] > 104.2
+assert server.players[c_id]['in_game'] is False
 live_state = server.snapshot(110)
 assert abs(live_state['remaining_seconds'] - 54.0) < 1e-6
-assert any(q['id']==c_id for q in live_state['players'])
+assert any(q['id']==c_id and q['in_game'] is False for q in live_state['players'])
+assert all(q['in_game'] is True for q in live_state['players'] if q['id'] in (a_id,b_id))
+# The newcomer edits their name in the room before pressing Join Game.
+server.handle_packet({'type':'name_update','id':c_id,'name':'LatePlayer'},C,110.1)
+assert server.players[c_id]['name']=='LatePlayer'
+server.handle_packet({'type':'join_game','id':c_id},C,110.2)
+assert server.players[c_id]['in_game'] is True
+assert server.players[c_id]['invulnerable_until'] >= 113.2
+assert server.round_ends_at==old_round_ends_at
 assert server.players[a_id]['kills']==0 and server.players[b_id]['deaths']==0
 
 # First player reaching the kill target ends the round and creates sorted results.
@@ -81,39 +90,46 @@ assert server.players[d_id]['kills']==0 and server.players[d_id]['deaths']==0
 server.handle_packet({'type':'next_round','id':a_id},A,106)
 assert server.room_state=='lobby'
 assert server.room_settings['kill_limit']==5
+# A player still waiting in the room joins the next round when the host starts it.
+server.handle_packet({'type':'start_game','id':a_id},A,107)
+assert server.room_state=='playing'
+assert all(player.get('in_game') is True for player in server.players.values())
+server.players[a_id]['kills']=5
+server.update_game(1/30,108)
+assert server.room_state=='results'
 
 # Host can transfer leadership; new host can kick a player; kicked player can rejoin.
-server.handle_packet({'type':'set_host','id':a_id,'target_id':b_id},A,107)
+server.handle_packet({'type':'set_host','id':a_id,'target_id':b_id},A,109)
 assert server.host_id==b_id
-server.handle_packet({'type':'kick_player','id':b_id,'target_id':a_id},B,108)
+server.handle_packet({'type':'kick_player','id':b_id,'target_id':a_id},B,110)
 assert a_id not in server.players
 assert server.host_id==b_id
-server.handle_packet({'type':'join'},A,109)
+server.handle_packet({'type':'join'},A,111)
 new_id = next(pid for pid in server.players if pid not in (b_id, c_id, d_id))
 assert server.players[new_id]['slot']==0
 
 # If the host leaves, the earliest remaining player takes over.
-server.handle_packet({'type':'leave','id':b_id},B,110)
+server.handle_packet({'type':'leave','id':b_id},B,112)
 assert server.host_id==c_id
-server.handle_packet({'type':'leave','id':c_id},C,111)
+server.handle_packet({'type':'leave','id':c_id},C,113)
 assert server.host_id==d_id
-server.handle_packet({'type':'leave','id':d_id},D,112)
+server.handle_packet({'type':'leave','id':d_id},D,114)
 assert server.host_id==new_id
 
 # A fresh single-player room can begin with time-only rules and ends on time.
-server.handle_packet({'type':'leave','id':new_id},A,113)
+server.handle_packet({'type':'leave','id':new_id},A,115)
 assert server.host_id is None
-server.handle_packet({'type':'join'},A,114)
+server.handle_packet({'type':'join'},A,116)
 solo_id = next(iter(server.players))
 assert server.players[solo_id]['name']=='Player1'
-server.handle_packet({'type':'set_settings','id':solo_id,'time_limit_min':1,'kill_limit':None},A,113)
-server.handle_packet({'type':'start_game','id':solo_id},A,114)
+server.handle_packet({'type':'set_settings','id':solo_id,'time_limit_min':1,'kill_limit':None},A,117)
+server.handle_packet({'type':'start_game','id':solo_id},A,118)
 assert server.room_state=='playing'
-server.update_game(1/30,175)
+server.update_game(1/30,179)
 assert server.room_state=='results'
 assert len(server.last_results)==1
 # Once everyone leaves, the same server returns to a fresh waiting room.
-server.handle_packet({'type':'leave','id':solo_id},A,176)
+server.handle_packet({'type':'leave','id':solo_id},A,180)
 assert server.room_state=='lobby' and server.host_id is None
 
-print('PASS: join order names, host-only settings/start, rename, mid-round join and spawn protection, preserved timer/rules, results-screen join, next-round lobby, host transfer, kick/rejoin, single-player time-limit end')
+print('PASS: join order, host controls, rename in room, late joiner waits for explicit join, active player status, 3-second spawn protection, preserved timer/rules, results-screen wait, next-round activation, host transfer, kick/rejoin')
