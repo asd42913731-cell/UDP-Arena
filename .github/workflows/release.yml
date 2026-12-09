@@ -1,0 +1,84 @@
+name: Build and publish UDP Arena for Windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Extract the prepared source bundle
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $PWD 'UDP_Arena_GitHub_Starter.zip'
+          if (!(Test-Path $bundle)) { throw 'Upload UDP_Arena_GitHub_Starter.zip to the repository root first.' }
+          Expand-Archive -Path $bundle -DestinationPath (Join-Path $PWD 'source') -Force
+          $sourceDir = Join-Path $PWD 'source\udp_arena_windows_release'
+          foreach ($file in @('client.py','launcher.py','server.py','ruins_background.png','installer.iss')) {
+            if (!(Test-Path (Join-Path $sourceDir $file))) { throw "Missing required source file: $file" }
+            Copy-Item (Join-Path $sourceDir $file) (Join-Path $PWD $file) -Force
+          }
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install build dependencies
+        run: python -m pip install --upgrade pip pygame==2.6.1 pyinstaller
+
+      - name: Build game client and launcher
+        shell: cmd
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name ArenaClient --add-data "ruins_background.png;." client.py
+          if errorlevel 1 exit /b 1
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name "UDP Arena" launcher.py
+          if errorlevel 1 exit /b 1
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc (Join-Path $PWD 'installer.iss')
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }
+
+      - name: Package client and update manifest
+        shell: pwsh
+        env:
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $releaseDir = Join-Path $PWD 'release'
+          New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+          $zipPath = Join-Path $releaseDir "ArenaClient-$env:RELEASE_TAG.zip"
+          Compress-Archive -Path 'dist\ArenaClient' -DestinationPath $zipPath -CompressionLevel Optimal
+          $sha = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          $packageUrl = "https://github.com/$env:REPOSITORY/releases/download/$env:RELEASE_TAG/ArenaClient-$env:RELEASE_TAG.zip"
+          $manifest = [ordered]@{
+            version = $env:RELEASE_TAG
+            package_url = $packageUrl
+            sha256 = $sha
+          }
+          $manifest | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $releaseDir 'manifest.json')
+          Copy-Item 'installer\UDP-Arena-Setup.exe' (Join-Path $releaseDir "UDP-Arena-Setup-$env:RELEASE_TAG.exe")
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          generate_release_notes: true
+          files: |
+            release/ArenaClient-${{ github.ref_name }}.zip
+            release/manifest.json
+            release/UDP-Arena-Setup-${{ github.ref_name }}.exe
