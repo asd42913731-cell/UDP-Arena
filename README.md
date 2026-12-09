@@ -58,3 +58,11 @@ Launcher 提供兩個主要入口：
 ## 測試狀態
 
 目前多伺服器 Client/Server 程式已完成 Python 語法檢查，以及 UDP server query、密碼 challenge-response、正確／錯誤密碼和加入流程測試。尚未完成 Windows 桌面 Tkinter UI、DPAPI、PyInstaller 安裝程式、多人外網連線的端對端實機驗收。GitHub Actions 建置成功不等於已完成所有實機測試。
+
+
+## Launcher 和本機伺服器清單補充
+
+- 遊戲內按 ESC 開啟設定後，可以按「更改伺服器」返回 Launcher 的伺服器選擇頁；Client 會先送出離開封包，再重新開啟 Launcher。
+- 名稱輸入畫面的設定選單也提供「更改伺服器」。
+- 已保存清單不會保存 `127.0.0.1`、`localhost`、`::1` 等 loopback 位址，因為它們只指向目前這台電腦；Launcher 下次啟動會自動清理既有的 loopback 記錄。
+- 本機建立 Server 時，Client 仍可用 `127.0.0.1:5000` 連線，但不會把這個本機位址加入可分享的伺服器清單。
