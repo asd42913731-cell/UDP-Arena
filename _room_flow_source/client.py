@@ -713,6 +713,13 @@ def main():
     while running:
         now = time.monotonic()
         clock.tick(FPS)
+        room_own_snapshot = next((q for q in players if q.get("id") == my_id), None)
+        late_join_waiting = bool(
+            room_state in ("playing", "results")
+            and room_own_snapshot is not None
+            and not room_own_snapshot.get("in_game", True)
+        )
+        room_screen_active = room_state == "lobby" or late_join_waiting
         if my_id is None and not join_blocked and now - last_join > 0.7:
             if join_auth_payload is not None:
                 send(net, server, join_auth_payload)
@@ -780,7 +787,7 @@ def main():
                     settings_open = not settings_open
                     game_dropdown_open = None
                     context_target_id = None
-            elif event.type == pygame.TEXTEDITING and name_editing and room_state == "lobby":
+            elif event.type == pygame.TEXTEDITING and name_editing and room_screen_active:
                 # Keep the IME composition and its active cursor/selection in
                 # sync so Windows Zhuyin shows its native candidate dropdown.
                 room_ime_composition = event.text
@@ -794,12 +801,12 @@ def main():
                         getattr(event, "length", 0),
                     ),
                 )
-            elif event.type == pygame.TEXTINPUT and name_editing and room_state == "lobby":
+            elif event.type == pygame.TEXTINPUT and name_editing and room_screen_active:
                 insert_room_text(event.text)
                 room_ime_composition = ""
                 room_ime_cursor_start = 0
                 room_ime_cursor_length = 0
-            elif event.type == pygame.KEYDOWN and name_editing and room_state == "lobby":
+            elif event.type == pygame.KEYDOWN and name_editing and room_screen_active:
                 if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     commit_room_name()
                 elif not room_ime_composition:
@@ -868,7 +875,7 @@ def main():
                 else:
                     game_dropdown_open = None
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and not settings_open:
-                if room_state == "lobby":
+                if room_screen_active:
                     if context_target_id and context_transfer_rect.collidepoint(event.pos):
                         send(net, server, {"type": "set_host", "id": my_id,
                                            "target_id": context_target_id})
@@ -893,9 +900,18 @@ def main():
                         pygame.key.set_text_input_rect(
                             pygame.Rect(text_x + prefix_width, text_y, 2, room_name_rect.height - 16)
                         )
+                    elif (room_state == "playing" and late_join_waiting
+                          and room_start_button.collidepoint(event.pos)):
+                        if name_editing:
+                            commit_room_name()
+                        send(net, server, {"type": "join_game", "id": my_id})
+                    elif (room_state == "results" and late_join_waiting
+                          and room_start_button.collidepoint(event.pos)):
+                        room_status_message = "本局已結束，請等待下一局開始。"
+                        room_status_until = now + 2.5
                     elif name_editing:
                         commit_room_name()
-                    elif my_id == host_id:
+                    elif room_state == "lobby" and my_id == host_id:
                         time_values = [1, 3, 5]
                         kill_values = [3, 5, 10]
                         time_hit = next((i for i, r in enumerate(room_time_buttons) if r.collidepoint(event.pos)), None)
@@ -920,7 +936,7 @@ def main():
                                 room_status_message = "請至少選擇一個遊戲結束條件。"
                                 room_status_until = now + 3.0
                     # Non-host players can edit their own name, but only host can edit rules/start.
-                    elif room_start_button.collidepoint(event.pos):
+                    elif room_state == "lobby" and room_start_button.collidepoint(event.pos):
                         room_status_message = "等待房主設定並開始遊戲。"
                         room_status_until = now + 2.5
                 elif room_state == "results" and my_id == host_id and result_next_button.collidepoint(event.pos):
@@ -1004,6 +1020,13 @@ def main():
                     name_buffer = name
 
         own = next((p for p in players if p.get("id") == my_id), None)
+        late_join_waiting = bool(
+            room_state in ("playing", "results")
+            and own is not None
+            and not own.get("in_game", True)
+        )
+        room_screen_active = room_state == "lobby" or late_join_waiting
+        active_in_game = bool(own and own.get("in_game", True))
         # The entire arena is visible at once; each player has an independent
         # position on the same fixed 16:9 battlefield.
         mouse_x, mouse_y = pygame.mouse.get_pos()
@@ -1012,8 +1035,8 @@ def main():
         else:
             own_sx, own_sy = VIEW_WIDTH / 2, VIEW_HEIGHT / 2
         aim = math.atan2(mouse_y - own_sy, mouse_x - own_sx)
-        has_focus = (room_state == "playing" and this_window_is_foreground(window_handle)
-                     and not settings_open)
+        has_focus = (room_state == "playing" and active_in_game
+                     and this_window_is_foreground(window_handle) and not settings_open)
         key_state = pygame.key.get_pressed()
         if sys.platform == "win32":
             move_up = has_focus and (physical_key_down(0x57) or physical_key_down(0x26))
@@ -1026,7 +1049,7 @@ def main():
             move_left = has_focus and (key_state[pygame.K_a] or key_state[pygame.K_LEFT])
             move_right = has_focus and (key_state[pygame.K_d] or key_state[pygame.K_RIGHT])
 
-        if my_id and room_state == "playing" and now - last_input > 1.0 / 30.0:
+        if my_id and room_state == "playing" and active_in_game and now - last_input > 1.0 / 30.0:
             send(net, server, {
                 "type": "input", "id": my_id,
                 "keys": {"up": move_up, "down": move_down, "left": move_left,
@@ -1035,13 +1058,14 @@ def main():
                 "aim": aim
             })
             last_input = now
-        elif my_id and room_state != "playing" and now - last_heartbeat > 0.8:
+        elif my_id and (room_state != "playing" or not active_in_game) and now - last_heartbeat > 0.8:
             send(net, server, {"type": "heartbeat", "id": my_id})
             last_heartbeat = now
 
         screen.fill(BG)
-        if room_state == "lobby":
-            # Wide waiting room: player positions on the left, game rules on the right.
+        if room_screen_active:
+            # Wide waiting room: active players stay in the match while late
+            # joiners can rename themselves here before joining the battlefield.
             screen.fill((17, 22, 32))
             pygame.draw.rect(screen, (38, 47, 63), (0, 0, VIEW_WIDTH, 66))
             room_title = big.render("房間", True, WHITE)
@@ -1077,6 +1101,15 @@ def main():
                     if player.get("id") == my_id:
                         own_label = small.render("（你）", True, GREEN)
                         screen.blit(own_label, own_label.get_rect(center=(rect.centerx, avatar_y + 98)))
+                    if room_state == "playing":
+                        state_label = "遊戲中" if player.get("in_game", True) else "等待加入"
+                    elif room_state == "results":
+                        state_label = "本局結束" if player.get("in_game", True) else "等待下一局"
+                    else:
+                        state_label = "等待開始"
+                    state_color = GREEN if player.get("in_game", True) and room_state == "playing" else MUTED
+                    state_surface = small.render(state_label, True, state_color)
+                    screen.blit(state_surface, state_surface.get_rect(center=(rect.centerx, avatar_y + 126)))
                     if my_id == host_id and player.get("id") != my_id:
                         hint = small.render("右鍵：房主管理", True, MUTED)
                         screen.blit(hint, hint.get_rect(center=(rect.centerx, rect.bottom - 20)))
@@ -1231,17 +1264,29 @@ def main():
                 if len(words) > 1:
                     screen.blit(second_line, (target_rect.x + 12, target_rect.y + 29))
 
-            host_can_start = my_id == host_id and bool(players)
+            host_can_start = room_state == "lobby" and my_id == host_id and bool(players)
             has_rule = (room_settings.get("time_limit_min") is not None
                         or room_settings.get("kill_limit") is not None)
+            can_join_live_match = room_state == "playing" and late_join_waiting
+            waiting_for_next_round = room_state == "results" and late_join_waiting
             start_hover = room_start_button.collidepoint(pygame.mouse.get_pos())
-            start_color = (48, 105, 160) if host_can_start and has_rule else (54, 61, 73)
-            if host_can_start and has_rule and start_hover:
+            start_enabled = (host_can_start and has_rule) or can_join_live_match
+            start_color = (48, 105, 160) if start_enabled else (54, 61, 73)
+            if start_enabled and start_hover:
                 start_color = (62, 128, 185)
             pygame.draw.rect(screen, start_color, room_start_button, border_radius=10)
             pygame.draw.rect(screen, (122, 151, 184), room_start_button, 1, border_radius=10)
-            start_label = "開始遊戲" if host_can_start and has_rule else ("請先選擇結束條件" if my_id == host_id else "等待房主開始遊戲")
-            start_surface = font.render(start_label, True, WHITE if host_can_start and has_rule else MUTED)
+            if can_join_live_match:
+                start_label = "加入遊戲"
+            elif waiting_for_next_round:
+                start_label = "等待下一局"
+            elif host_can_start and has_rule:
+                start_label = "開始遊戲"
+            elif my_id == host_id:
+                start_label = "請先選擇結束條件"
+            else:
+                start_label = "等待房主開始遊戲"
+            start_surface = font.render(start_label, True, WHITE if start_enabled else MUTED)
             screen.blit(start_surface, start_surface.get_rect(center=room_start_button.center))
 
             if room_status_message and now < room_status_until:
@@ -1332,6 +1377,8 @@ def main():
                     pygame.draw.circle(screen, YELLOW, (sx, sy), bullet_r)
 
             for index, p in enumerate(players):
+                if not p.get("in_game", True):
+                    continue
                 sx, sy = world_to_screen(p["x"], p["y"], world_width, world_height)
                 if sx < -player_r * 3 or sx > VIEW_WIDTH + player_r * 3 or sy < -player_r * 3 or sy > VIEW_HEIGHT + player_r * 3:
                     continue
