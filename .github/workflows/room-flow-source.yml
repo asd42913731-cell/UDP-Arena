@@ -1,0 +1,75 @@
+name: Temporary room-flow source export and validation
+
+on:
+  push:
+    paths:
+      - ".github/workflows/room-flow-source.yml"
+      - "_room_flow_source/**"
+
+permissions:
+  contents: write
+
+jobs:
+  export-validate-repack:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract latest source bundle and repack edited files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundles = @(Get-ChildItem -File -Filter 'UDP_Arena_MultiServer_Source*.zip')
+          if ($bundles.Count -eq 0) { throw 'No source bundle found.' }
+          $bundle = $bundles | Sort-Object -Property {
+            $n = 0
+            if ($_.BaseName -match '\((\d+)\)$') { $n = [int]$Matches[1] }
+            $n
+          } -Descending | Select-Object -First 1
+
+          $temp = Join-Path $PWD 'room_flow_extract'
+          Expand-Archive -Path $bundle.FullName -DestinationPath $temp -Force
+          $sourceDir = Join-Path $temp 'UDP_Arena_MultiServer_Source'
+          if (!(Test-Path $sourceDir)) { throw 'Source directory is missing.' }
+
+          $workDir = Join-Path $PWD '_room_flow_source'
+          if (!(Test-Path $workDir)) { throw 'Edited source directory is missing.' }
+          Copy-Item (Join-Path $workDir '*') $sourceDir -Recurse -Force
+          Get-ChildItem $sourceDir -Directory -Filter '__pycache__' -Recurse | Remove-Item -Recurse -Force
+          Get-ChildItem $sourceDir -File -Filter '*.pyc' -Recurse | Remove-Item -Force
+
+          $max = 0
+          foreach ($item in $bundles) {
+            if ($item.BaseName -match '\((\d+)\)$') { $max = [Math]::Max($max,[int]$Matches[1]) }
+          }
+          $next = $max + 1
+          $zip = Join-Path $PWD "UDP_Arena_MultiServer_Source ($next).zip"
+          Compress-Archive -Path $sourceDir -DestinationPath $zip -CompressionLevel Optimal
+          Write-Host "Created UDP_Arena_MultiServer_Source ($next).zip"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate Python syntax and room regression tests
+        shell: pwsh
+        run: |
+          python -m py_compile _room_flow_source/client.py _room_flow_source/launcher.py _room_flow_source/server.py
+          if ($LASTEXITCODE -ne 0) { throw 'Python syntax validation failed.' }
+          python _room_flow_source/tests/test_server_room.py
+          if ($LASTEXITCODE -ne 0) { throw 'Room regression tests failed.' }
+
+      - name: Commit validated source bundle
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "UDP_Arena_MultiServer_Source*.zip"
+          if (git diff --cached --quiet) { throw 'No updated source bundle was generated.' }
+          git commit -m "Add room-first flow for late joiners"
+          git push
