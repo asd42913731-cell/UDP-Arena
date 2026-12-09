@@ -22,8 +22,19 @@ jobs:
 
           $sourceBundles = @(Get-ChildItem -Path $PWD -File -Filter 'UDP_Arena_MultiServer_Source*.zip')
           if ($sourceBundles.Count -eq 0) { throw 'Missing UDP_Arena_MultiServer_Source ZIP. Upload the updated Client/Server/Launcher source bundle to the repository root.' }
-          $sourceBundle = $sourceBundles | Sort-Object -Property @{ Expression = {
-            if ($_.BaseName -match '\((\d+)\)
+          $sourceBundle = $sourceBundles | Sort-Object -Property {
+            $baseName = $_.BaseName
+            $leftParen = $baseName.LastIndexOf('(')
+            $rightParen = $baseName.LastIndexOf(')')
+            $number = 0
+            if ($leftParen -ge 0 -and $rightParen -eq ($baseName.Length - 1)) {
+              [void][int]::TryParse($baseName.Substring($leftParen + 1, $rightParen - $leftParen - 1), [ref]$number)
+            }
+            $number
+          } -Descending | Select-Object -First 1
+          Write-Host "Using source bundle: $($sourceBundle.Name)"
+
+          Expand-Archive -Path $sourceBundle.FullName -DestinationPath (Join-Path $PWD 'current_source') -Force
           Expand-Archive -Path $assetBundle -DestinationPath (Join-Path $PWD 'retained_assets') -Force
 
           $sourceDir = Join-Path $PWD 'current_source\UDP_Arena_MultiServer_Source'
