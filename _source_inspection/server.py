@@ -125,7 +125,11 @@ def add_player(_requested_name, address, now):
         "slot": slot, "join_sequence": join_sequence,
         "x": float(x), "y": float(y), "hp": PLAYER_MAX_HP,
         "kills": 0, "deaths": 0, "last_seen": now,
-        "respawn_at": 0.0, "invulnerable_until": 0.0,
+        "respawn_at": 0.0,
+        # Give late joiners the same brief spawn protection as a respawn.
+        "invulnerable_until": (
+            now + RESPAWN_INVULNERABILITY_SECONDS if room_state == "playing" else 0.0
+        ),
         "input": {"up": False, "down": False, "left": False, "right": False,
                   "shoot": False, "aim": 0.0},
         "last_shot": 0.0,
@@ -257,10 +261,6 @@ def handle_packet(data, address, now):
                 p["last_seen"] = now
                 send_welcome(address, pid)
                 return
-        if room_state != "lobby":
-            send_packet(address, {"type": "error", "code": "round_running",
-                                  "message": "目前比賽正在進行或結算中，請稍後再加入。"})
-            return
         if SERVER_PASSWORD_HASH:
             send_packet(address, {"type": "password_required", "message": "這個伺服器需要密碼。"})
             return
@@ -268,10 +268,7 @@ def handle_packet(data, address, now):
         return
 
     if kind == "auth_start":
-        if room_state != "lobby":
-            send_packet(address, {"type": "error", "code": "round_running",
-                                  "message": "目前比賽正在進行或結算中，請稍後再加入。"})
-            return
+        # Password verification remains available even after a round has started.
         if not SERVER_PASSWORD_HASH:
             send_packet(address, {"type": "auth_not_required"})
             return
@@ -294,11 +291,11 @@ def handle_packet(data, address, now):
             return
         if kind == "auth_check":
             send_packet(address, {"type": "auth_ok"})
-        elif room_state == "lobby":
-            add_player(requested_name, address, now)
         else:
-            send_packet(address, {"type": "error", "code": "round_running",
-                                  "message": "目前比賽正在進行或結算中，請稍後再加入。"})
+            # Joining is allowed in the lobby, during a live round, and on the
+            # results screen. A live-round joiner starts with zero kills/deaths
+            # and joins the existing timer/rules without restarting the round.
+            add_player(requested_name, address, now)
         return
 
     pid = data.get("id")
