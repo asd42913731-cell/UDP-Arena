@@ -42,10 +42,14 @@ Launcher 提供兩個主要入口：
 
 ## 原始碼與建置
 
-- `UDP_Arena_MultiServer_Source*.zip`：目前 Client、Server、Launcher 與繁體中文說明原始碼。若上傳時 GitHub 自動加上 `(1)`、`(2)` 等尾碼，建置流程會自動選擇編號最大的 ZIP。
-- `UDP_Arena_GitHub_Starter.zip`：保留的原始美術與安裝設定資產，提供未修改的 `ruins_background.png` 及 `installer.iss`。
+Repository 根目錄只保留主要入口，建置素材集中在資料夾內：
 
-請將 MultiServer ZIP 與 Starter ZIP 保留在 Repository 根目錄。若要上傳新版 MultiServer ZIP，不必先刪除舊檔；GitHub Actions 會從 `UDP_Arena_MultiServer_Source*.zip` 中選擇編號最大的 ZIP，並從 Starter ZIP 取得背景圖片及安裝設定，然後在 Windows runner 建置 Client、Launcher、安裝程式與 Server EXE。
+- `src/client.py`：目前正式 Client 原始碼，包含最新道具 HUD。
+- `build/source/UDP-Arena-MultiServer-Source-v1.0.8.zip`：保留的 Server、Launcher 與測試基礎原始碼。
+- `build/assets/UDP-Arena-Retained-Assets.zip`：保留的原始美術與安裝設定，提供未修改的 `ruins_background.png` 及 `installer.iss`。
+- `build/patches/UDP-Arena-Powerups-Patch-v1.0.8.patch.gz`：套用至基礎原始碼的相容性修補。
+
+GitHub Actions 使用上述固定路徑，不再從根目錄掃描帶有 `(1)`、`(2)` 等尾碼的重複 ZIP。更新 Client 時只需更新 `src/client.py`；若未來更換 Server／Launcher 基礎來源或保留資產，再更新對應的 build 檔案與 workflow。
 
 發布新版本時，從最新 `main` 建立並發布新 tag（例如 `v1.0.2`）。GitHub Actions 成功後，Release 會包含：
 
