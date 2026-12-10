@@ -44,13 +44,12 @@ Launcher 提供兩個主要入口：
 
 Repository 根目錄只保留主要入口，建置素材集中在資料夾內：
 
-- `src/client.py`：目前正式 Client 基礎原始碼。
+- `src/client.py`：完整 Client 原始碼，已直接整合 v1.0.10／v1.0.11 的 HUD、FPS 與子彈顏色更新；Windows 建置直接複製此檔，不再連續套用 Client 補丁。
 - `build/source/UDP-Arena-MultiServer-Source-v1.0.8.zip`：保留的 Server、Launcher 與測試基礎原始碼。
 - `build/assets/UDP-Arena-Retained-Assets.zip`：保留的原始美術與安裝設定，提供未修改的 `ruins_background.png` 及 `installer.iss`。
 - `src/assets/powerups/powerup_atlas.png`：透明背景的 3 欄 × 2 列道具圖集，包含六種道具造型。
 - `build/patches/UDP-Arena-Powerups-Patch-v1.0.8.patch.gz`：Server 道具與 Buff 系統基礎修補。
-- `build/patches/UDP-Arena-Client-Visual-HUD-v1.0.10.patch`：道具圖集載入、移除畫面上方回合倒數、底部名稱與進度條 HUD。
-- `build/patches/UDP-Arena-Client-Options-v1.0.11.patch`：底部 Buff 小圖示、本人視角紅色子彈、FPS 上限／自訂設定。
+- `build/patches/UDP-Arena-Client-Visual-HUD-v1.0.10.patch`、`UDP-Arena-Client-Options-v1.0.11.patch`：Client 歷史更新補丁留檔；目前正式建置不再逐一套用，避免補丁上下文不一致。
 
 GitHub Actions 使用固定路徑，不從根目錄掃描帶有 `(1)`、`(2)` 等尾碼的重複 ZIP。v1.0.11 建置會檢查 FPS、Buff 圖示、子彈 owner 色彩，以及道具生成環距離是否正確；Client、Server、Launcher 會先通過 Python 語法檢查，再進行 Windows 打包。
 
