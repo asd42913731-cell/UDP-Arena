@@ -797,7 +797,8 @@ def main():
         # The default Player1/Player2 label remains on the player card. The
         # editor starts blank so its placeholder disappears and the caret is
         # visibly at the beginning as soon as the field receives focus.
-        name_buffer = "" if current_name == default_name else current_name[:16]        room_name_caret_index = 0
+        name_buffer = "" if current_name == default_name else current_name[:16]
+        room_name_caret_index = 0
         room_ime_composition = ""
         room_ime_cursor_start = 0
         room_ime_cursor_length = 0
@@ -1596,7 +1597,8 @@ def main():
             pygame.draw.rect(screen, (220, 225, 232), (hp_bar_x, hp_bar_y, hp_bar_w, hp_bar_h), 2, border_radius=3)
             fill_w = max(0, int((hp_bar_w - 4) * hp_ratio))
             if fill_w:
-                hp_color = GREEN if hp_ratio > 0.35 else RED                pygame.draw.rect(screen, hp_color,
+                hp_color = GREEN if hp_ratio > 0.35 else RED
+                pygame.draw.rect(screen, hp_color,
                                  (hp_bar_x + 2, hp_bar_y + 2, fill_w, hp_bar_h - 4), border_radius=2)
             # Thin vertical marks give the bar the line/segment appearance from the sketch.
             for tick in range(1, 10):
