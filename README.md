@@ -50,10 +50,10 @@ Launcher 提供兩個主要入口：
 發布新版本時，從最新 `main` 建立並發布新 tag（例如 `v1.0.2`）。GitHub Actions 成功後，Release 會包含：
 
 - `UDP-Arena-Setup-vX.Y.Z.exe`：第一次安裝用。
-- `ArenaClient-vX.Y.Z.zip`：Launcher 自動更新用。
+- `UDP-Arena-Client-vX.Y.Z.zip`：Launcher 自動更新用。
 - `manifest.json`：版本及 SHA-256。
 - `UDP-Arena-Server-vX.Y.Z.exe`：建立伺服器時由 Launcher 自動下載。
-- `UDP-Arena-Server-Setup-Guide.txt`：伺服器網路設定說明。
+- `UDP-Arena-Server-Setup-Guide-vX.Y.Z.txt`：伺服器網路設定說明。
 
 ## 測試狀態
 
