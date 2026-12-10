@@ -229,7 +229,7 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install --upgrade pip pygame==2.6.1 pyinstaller
 
-      - name: Run FPS, bullet-owner, and powerup-distance runtime tests
+      - name: Run FPS, bullet-owner, bullet-damage, and powerup-distance runtime tests
         shell: pwsh
         run: |
           $validation = @'
@@ -251,6 +251,7 @@ jobs:
           assert not client.is_local_bullet({"owner": "other-id"}, "same-id")
           assert not client.is_local_bullet({}, "same-id")
           assert client.CLIENT_BUILD == server.SERVER_BUILD
+          assert server.BULLET_DAMAGE == 10, server.BULLET_DAMAGE
           import pathlib
           packaged_server_source = pathlib.Path(server.__file__).read_text(encoding="utf-8")
           assert "BULLET_DAMAGE = 10" in packaged_server_source, "Standard bullet damage is not 10."
