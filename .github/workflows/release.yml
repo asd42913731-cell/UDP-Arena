@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing GitHub Release tag to build, e.g. v1.0.3"
+        description: "Release tag to create or rebuild, e.g. v1.0.10"
         required: true
         type: string
 
@@ -68,10 +68,10 @@ jobs:
           Copy-Item $latestClient (Join-Path $sourceDir 'client.py') -Force
 
           # Apply the visual update to the client before copying it into the Windows build.
-          $hudPatchPath = Join-Path $PWD 'build\patches\UDP-Arena-Buff-HUD-Compact-v1.0.9.patch'
-          if (!(Test-Path $hudPatchPath)) { throw "Missing compact buff HUD patch: $hudPatchPath" }
+          $hudPatchPath = Join-Path $PWD 'build\patches\UDP-Arena-Client-Visual-HUD-v1.0.10.patch'
+          if (!(Test-Path $hudPatchPath)) { throw "Missing v1.0.10 client visual/HUD patch: $hudPatchPath" }
           git apply --directory=current_source/UDP_Arena_MultiServer_Source $hudPatchPath
-          if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the compact buff HUD and powerup sprite patch.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.10 client visual, timer removal, and compact HUD patch.' }
 
           foreach ($file in @('client.py','launcher.py','server.py')) {
             $path = Join-Path $sourceDir $file
@@ -85,23 +85,13 @@ jobs:
             Copy-Item $path (Join-Path $PWD $file) -Force
           }
 
-          # The sprites are separate transparent PNG assets, not generated circles.
+          # One transparent atlas contains six distinct object-shaped powerup sprites.
           $powerupSourceDir = Join-Path $PWD 'src\assets\powerups'
           $powerupTargetDir = Join-Path $PWD 'assets\powerups'
-          $requiredPowerupIcons = @(
-            'bullet_speed.png',
-            'double_bullets.png',
-            'double_damage.png',
-            'large_bullets.png',
-            'move_speed.png',
-            'ricochet.png'
-          )
+          $atlasSource = Join-Path $powerupSourceDir 'powerup_atlas.png'
+          if (!(Test-Path $atlasSource)) { throw "Missing six-object powerup atlas: $atlasSource" }
           New-Item -ItemType Directory -Force -Path $powerupTargetDir | Out-Null
-          foreach ($iconName in $requiredPowerupIcons) {
-            $iconSource = Join-Path $powerupSourceDir $iconName
-            if (!(Test-Path $iconSource)) { throw "Missing 3D-style powerup sprite: $iconSource" }
-            Copy-Item $iconSource (Join-Path $powerupTargetDir $iconName) -Force
-          }
+          Copy-Item $atlasSource (Join-Path $powerupTargetDir 'powerup_atlas.png') -Force
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -122,26 +112,29 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name "UDP Arena" launcher.py
           if errorlevel 1 exit /b 1
 
-      - name: Verify bundled power-up artwork
+      - name: Verify bundled power-up atlas and all six sprites
         shell: pwsh
         run: |
           $bundleDir = Join-Path $PWD 'dist\ArenaClient'
-          $bundledNames = @(Get-ChildItem -Path $bundleDir -Recurse -File -Filter '*.png' |
-            Select-Object -ExpandProperty Name)
-          $requiredNames = @(
-            'bullet_speed.png',
-            'double_bullets.png',
-            'double_damage.png',
-            'large_bullets.png',
-            'move_speed.png',
-            'ricochet.png'
-          )
-          foreach ($iconName in $requiredNames) {
-            if ($bundledNames -notcontains $iconName) {
-              throw "Power-up artwork was not included in the Client package: $iconName"
-            }
-          }
-          Write-Host 'All six power-up sprites are included in ArenaClient.'
+          $atlasFile = Get-ChildItem -Path $bundleDir -Recurse -File -Filter 'powerup_atlas.png' |
+            Select-Object -First 1
+          if (!$atlasFile) { throw 'powerup_atlas.png is missing from the packaged ArenaClient.' }
+          $validation = @'
+          import pygame, sys
+          atlas = pygame.image.load(sys.argv[1])
+          width, height = atlas.get_size()
+          if width % 3 or height % 2 or width < 192 or height < 128:
+              raise SystemExit(f"Invalid 3x2 power-up atlas dimensions: {width}x{height}")
+          for row in range(2):
+              for column in range(3):
+                  cell = atlas.subsurface((column * (width // 3), row * (height // 2),
+                                           width // 3, height // 2))
+                  if cell.get_bounding_rect(min_alpha=1).width == 0:
+                      raise SystemExit(f"Power-up atlas cell is empty: column={column}, row={row}")
+          print(f"Validated six non-empty power-up sprites in {width}x{height} atlas.")
+          '@
+          python -c $validation $atlasFile.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Power-up atlas validation failed.' }
 
       - name: Build standalone console server
         shell: cmd
@@ -214,6 +207,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ github.event.release.tag_name || inputs.release_tag }}
+          target_commitish: main
           generate_release_notes: true
           overwrite_files: true
           files: |
