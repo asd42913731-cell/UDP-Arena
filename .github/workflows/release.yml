@@ -73,11 +73,38 @@ jobs:
           git apply --directory=current_source/UDP_Arena_MultiServer_Source $hudPatchPath
           if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.10 client visual, timer removal, and compact HUD patch.' }
 
+          # Apply v1.0.11: buff icons, local red bullets, and adjustable render FPS.
+          $clientOptionsPatch = Join-Path $PWD 'build\patches\UDP-Arena-Client-Options-v1.0.11.patch'
+          if (!(Test-Path $clientOptionsPatch)) { throw "Missing v1.0.11 client options patch: $clientOptionsPatch" }
+          git apply --directory=current_source/UDP_Arena_MultiServer_Source $clientOptionsPatch
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.11 client options patch.' }
+
           foreach ($file in @('client.py','launcher.py','server.py')) {
             $path = Join-Path $sourceDir $file
             if (!(Test-Path $path)) { throw "Missing updated source file: $file" }
             Copy-Item $path (Join-Path $PWD $file) -Force
           }
+
+          # Increase the inner/outer powerup spawn annulus and expose bullet owners
+          # in state packets so each client can color its own shots locally.
+          $serverPath = Join-Path $PWD 'server.py'
+          $serverText = Get-Content $serverPath -Raw
+          if (!$serverText.Contains('POWERUP_MIN_DISTANCE = 90.0')) {
+            throw 'Expected original POWERUP_MIN_DISTANCE=90.0 was not found after applying the powerup patch.'
+          }
+          if (!$serverText.Contains('POWERUP_MAX_DISTANCE = 220.0')) {
+            throw 'Expected original POWERUP_MAX_DISTANCE=220.0 was not found after applying the powerup patch.'
+          }
+          $serverText = $serverText.Replace('POWERUP_MIN_DISTANCE = 90.0', 'POWERUP_MIN_DISTANCE = 150.0')
+          $serverText = $serverText.Replace('POWERUP_MAX_DISTANCE = 220.0', 'POWERUP_MAX_DISTANCE = 260.0')
+          $oldBulletProjection = '"radius": b.get("radius", BULLET_RADIUS)} for b in bullets]'
+          $newBulletProjection = '"radius": b.get("radius", BULLET_RADIUS), "owner": b.get("owner")} for b in bullets]'
+          $projectionCount = ([regex]::Matches($serverText, [regex]::Escape($oldBulletProjection))).Count
+          if ($projectionCount -ne 1) {
+            throw "Expected one bullet snapshot projection to update, found $projectionCount."
+          }
+          $serverText = $serverText.Replace($oldBulletProjection, $newBulletProjection)
+          [System.IO.File]::WriteAllText($serverPath, $serverText, [System.Text.UTF8Encoding]::new($false))
 
           foreach ($file in @('ruins_background.png','installer.iss')) {
             $path = Join-Path $assetDir $file
@@ -97,6 +124,31 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Verify requested gameplay changes
+        shell: pwsh
+        run: |
+          $client = Get-Content 'client.py' -Raw
+          $server = Get-Content 'server.py' -Raw
+          $clientChecks = @(
+            'FPS_PRESETS = (30, 60, 90, 144, 200, 0)',
+            'clock.tick(fps_limit)',
+            'def save_fps_limit(value):',
+            'def draw_powerup_buff_status(screen, rect, color, label, icon, progress',
+            'RED if b.get("owner") == my_id else YELLOW'
+          )
+          foreach ($check in $clientChecks) {
+            if (!$client.Contains($check)) { throw "Client feature check failed: $check" }
+          }
+          $serverChecks = @(
+            'POWERUP_MIN_DISTANCE = 150.0',
+            'POWERUP_MAX_DISTANCE = 260.0',
+            '"owner": b.get("owner")'
+          )
+          foreach ($check in $serverChecks) {
+            if (!$server.Contains($check)) { throw "Server feature check failed: $check" }
+          }
+          Write-Host 'FPS selector, buff icons, per-viewer bullet colors, and wider powerup spawn annulus verified.'
 
       - name: Validate Python source syntax
         run: python -m py_compile client.py launcher.py server.py
