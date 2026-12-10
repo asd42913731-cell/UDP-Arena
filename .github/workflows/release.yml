@@ -28,39 +28,25 @@ jobs:
       - name: Extract current source and retained game assets
         shell: pwsh
         run: |
-          $assetBundle = Join-Path $PWD 'UDP_Arena_GitHub_Starter.zip'
+          $assetBundle = Join-Path $PWD 'build\assets\UDP-Arena-Retained-Assets.zip'
+          $sourceBundle = Join-Path $PWD 'build\source\UDP-Arena-MultiServer-Source-v1.0.8.zip'
+
           if (!(Test-Path $assetBundle)) {
-            throw 'Missing UDP_Arena_GitHub_Starter.zip. It contains the retained background image and installer settings.'
+            throw "Missing retained asset bundle: $assetBundle"
+          }
+          if (!(Test-Path $sourceBundle)) {
+            throw "Missing baseline source bundle: $sourceBundle"
           }
 
-          $sourceBundles = @(Get-ChildItem -Path $PWD -File -Filter 'UDP_Arena_MultiServer_Source*.zip')
-          if ($sourceBundles.Count -eq 0) {
-            throw 'Missing UDP_Arena_MultiServer_Source ZIP in the repository root.'
-          }
-
-          $sourceBundle = $sourceBundles | Sort-Object -Property {
-            $baseName = $_.BaseName
-            $leftParen = $baseName.LastIndexOf('(')
-            $rightParen = $baseName.LastIndexOf(')')
-            $number = 0
-            if ($leftParen -ge 0 -and $rightParen -eq ($baseName.Length - 1)) {
-              [void][int]::TryParse(
-                $baseName.Substring($leftParen + 1, $rightParen - $leftParen - 1),
-                [ref]$number
-              )
-            }
-            $number
-          } -Descending | Select-Object -First 1
-
-          Write-Host "Using source bundle: $($sourceBundle.Name)"
-          Expand-Archive -Path $sourceBundle.FullName -DestinationPath (Join-Path $PWD 'current_source') -Force
+          Write-Host "Using source bundle: $sourceBundle"
+          Expand-Archive -Path $sourceBundle -DestinationPath (Join-Path $PWD 'current_source') -Force
           Expand-Archive -Path $assetBundle -DestinationPath (Join-Path $PWD 'retained_assets') -Force
 
           $sourceDir = Join-Path $PWD 'current_source\UDP_Arena_MultiServer_Source'
           $assetDir = Join-Path $PWD 'retained_assets\udp_arena_windows_release'
 
-          # Apply the v1.0.8 runtime-source patch to the latest numbered source bundle.
-          $patchArchive = Join-Path $PWD 'powerups-v1.0.8.patch.gz'
+          # Apply the retained v1.0.8 runtime-source patch to the baseline source bundle.
+          $patchArchive = Join-Path $PWD 'build\patches\UDP-Arena-Powerups-Patch-v1.0.8.patch.gz'
           if (!(Test-Path $patchArchive)) { throw 'Missing powerups-v1.0.8.patch.gz.' }
           $patchPath = Join-Path $PWD 'powerups-v1.0.8.patch'
           $inputStream = [System.IO.File]::OpenRead($patchArchive)
@@ -77,8 +63,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.8 powerup source patch.' }
 
           # Use the latest full client source, which includes the centered 3D buff HUD.
-          $latestClient = Join-Path $PWD 'client.py'
-          if (!(Test-Path $latestClient)) { throw 'Missing latest client.py override.' }
+          $latestClient = Join-Path $PWD 'src\client.py'
+          if (!(Test-Path $latestClient)) { throw "Missing latest client source: $latestClient" }
           Copy-Item $latestClient (Join-Path $sourceDir 'client.py') -Force
 
           foreach ($file in @('client.py','launcher.py','server.py')) {
