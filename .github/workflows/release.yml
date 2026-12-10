@@ -261,7 +261,8 @@ jobs:
           server.room_state = "playing"
           server.players = {
               pid: {
-                  "id": pid, "x": 1280.0, "y": 720.0, "hp": 100,
+                  "id": pid, "name": "TestPlayer", "slot": 0,
+                  "x": 1280.0, "y": 720.0, "hp": 100,
                   "in_game": True, "last_shot": 0.0, "invulnerable_until": 0.0,
                   "kills": 0, "deaths": 0, "join_sequence": 1, "buffs": {},
                   "input": {"up": False, "down": False, "left": False, "right": False,
