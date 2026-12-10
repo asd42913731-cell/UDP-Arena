@@ -146,10 +146,10 @@ jobs:
           $releaseDir = Join-Path $PWD 'release'
           New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
-          $zipPath = Join-Path $releaseDir "ArenaClient-$env:RELEASE_TAG.zip"
+          $zipPath = Join-Path $releaseDir "UDP-Arena-Client-$env:RELEASE_TAG.zip"
           Compress-Archive -Path 'dist\ArenaClient' -DestinationPath $zipPath -CompressionLevel Optimal
           $sha = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
-          $packageUrl = "https://github.com/$env:REPOSITORY/releases/download/$env:RELEASE_TAG/ArenaClient-$env:RELEASE_TAG.zip"
+          $packageUrl = "https://github.com/$env:REPOSITORY/releases/download/$env:RELEASE_TAG/UDP-Arena-Client-$env:RELEASE_TAG.zip"
 
           $manifest = [ordered]@{
             version = $env:RELEASE_TAG
@@ -176,7 +176,7 @@ jobs:
           Internet clients: router public IPv4, with UDP 5000 forwarded to the host PC
 
           If router WAN IPv4 differs from public IPv4, or is in a CGNAT range, inbound port forwarding may not work.
-          '@ | Set-Content -Encoding utf8 (Join-Path $releaseDir 'UDP-Arena-Server-Setup-Guide.txt')
+          '@ | Set-Content -Encoding utf8 (Join-Path $releaseDir ('UDP-Arena-Server-Setup-Guide-' + $env:RELEASE_TAG + '.txt'))
 
       - name: Publish GitHub Release assets
         uses: softprops/action-gh-release@v2
@@ -184,9 +184,33 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ github.event.release.tag_name || inputs.release_tag }}
           generate_release_notes: true
+          overwrite_files: true
           files: |
             release/ArenaClient-${{ github.event.release.tag_name || inputs.release_tag }}.zip
             release/manifest.json
             release/UDP-Arena-Setup-${{ github.event.release.tag_name || inputs.release_tag }}.exe
             release/UDP-Arena-Server-${{ github.event.release.tag_name || inputs.release_tag }}.exe
-            release/UDP-Arena-Server-Setup-Guide.txt
+            release/UDP-Arena-Server-Setup-Guide-${{ github.event.release.tag_name || inputs.release_tag }}.txt
+
+      - name: Remove legacy release asset names
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $releaseJson = gh api "repos/$env:REPOSITORY/releases/tags/$env:RELEASE_TAG"
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to read the GitHub Release after publishing.' }
+          $release = $releaseJson | ConvertFrom-Json
+          $legacyNames = @(
+            "ArenaClient-$env:RELEASE_TAG.zip",
+            "UDP-Arena-Server-Setup-Guide.txt"
+          )
+          foreach ($asset in $release.assets) {
+            if ($legacyNames -contains $asset.name) {
+              gh api --method DELETE "repos/$env:REPOSITORY/releases/assets/$($asset.id)"
+              if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Could not remove legacy asset: $($asset.name)"
+              } else {
+                Write-Host "Removed legacy asset: $($asset.name)"
+              }
+            }
+          }
