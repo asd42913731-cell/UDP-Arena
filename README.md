@@ -47,9 +47,11 @@ Repository 根目錄只保留主要入口，建置素材集中在資料夾內：
 - `src/client.py`：目前正式 Client 原始碼，包含最新道具 HUD。
 - `build/source/UDP-Arena-MultiServer-Source-v1.0.8.zip`：保留的 Server、Launcher 與測試基礎原始碼。
 - `build/assets/UDP-Arena-Retained-Assets.zip`：保留的原始美術與安裝設定，提供未修改的 `ruins_background.png` 及 `installer.iss`。
+- `build/assets/powerups/`：六張透明背景、3D 風格道具 PNG（子彈、反彈、傷害、移動等）；建置時會一併打包進 Client。
 - `build/patches/UDP-Arena-Powerups-Patch-v1.0.8.patch.gz`：套用至基礎原始碼的相容性修補。
+- `build/patches/UDP-Arena-Buff-HUD-Compact-v1.0.9.patch`：底部名稱／進度條 HUD 與場上道具繪製更新。
 
-GitHub Actions 使用上述固定路徑，不再從根目錄掃描帶有 `(1)`、`(2)` 等尾碼的重複 ZIP。更新 Client 時只需更新 `src/client.py`；若未來更換 Server／Launcher 基礎來源或保留資產，再更新對應的 build 檔案與 workflow。
+GitHub Actions 使用上述固定路徑，不再從根目錄掃描帶有 `(1)`、`(2)` 等尾碼的重複 ZIP。建置時會檢查六張道具圖都存在，並確認全部已進入 Client 套件。更新 Client 時只需更新 `src/client.py` 或相應的 HUD patch；若未來更換 Server／Launcher 基礎來源或保留資產，再更新對應的 build 檔案與 workflow。
 
 發布新版本時，從最新 `main` 建立並發布新 tag（例如 `v1.0.2`）。GitHub Actions 成功後，Release 會包含：
 
