@@ -76,6 +76,14 @@ jobs:
           # Apply v1.0.11: buff icons, local red bullets, and adjustable render FPS.
           $clientOptionsPatch = Join-Path $PWD 'build\patches\UDP-Arena-Client-Options-v1.0.11.patch'
           if (!(Test-Path $clientOptionsPatch)) { throw "Missing v1.0.11 client options patch: $clientOptionsPatch" }
+          $patchHead = Get-Content $clientOptionsPatch -TotalCount 4
+          if ($patchHead[0] -ne 'diff --git a/client.py b/client.py' -or
+              $patchHead[2] -ne '--- a/client.py' -or
+              $patchHead[3] -ne '+++ b/client.py') {
+            throw 'The v1.0.11 patch is missing standard Git file headers.'
+          }
+          git apply --check --directory=current_source/UDP_Arena_MultiServer_Source $clientOptionsPatch
+          if ($LASTEXITCODE -ne 0) { throw 'Preflight failed: v1.0.11 client patch does not match the v1.0.10 client source.' }
           git apply --directory=current_source/UDP_Arena_MultiServer_Source $clientOptionsPatch
           if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.11 client options patch.' }
 
