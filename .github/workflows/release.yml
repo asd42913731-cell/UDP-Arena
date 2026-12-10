@@ -125,10 +125,14 @@ jobs:
             'clock.tick(fps_limit)',
             'def save_fps_limit(value):',
             'def draw_powerup_buff_status(screen, rect, color, label, icon, progress',
+            'screen.blit(icon_display, (icon_x, icon_y))',
             'RED if b.get("owner") == my_id else YELLOW'
           )
           foreach ($check in $clientChecks) {
             if (!$client.Contains($check)) { throw "Client feature check failed: $check" }
+          }
+          if (!$server.Contains('"owner": pid')) {
+            throw 'Server bullet records do not carry their shooter ID; local red bullet coloring would not work.'
           }
           $serverChecks = @(
             'POWERUP_MIN_DISTANCE = 150.0',
