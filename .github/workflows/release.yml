@@ -186,7 +186,7 @@ jobs:
           generate_release_notes: true
           overwrite_files: true
           files: |
-            release/ArenaClient-${{ github.event.release.tag_name || inputs.release_tag }}.zip
+            release/UDP-Arena-Client-${{ github.event.release.tag_name || inputs.release_tag }}.zip
             release/manifest.json
             release/UDP-Arena-Setup-${{ github.event.release.tag_name || inputs.release_tag }}.exe
             release/UDP-Arena-Server-${{ github.event.release.tag_name || inputs.release_tag }}.exe
