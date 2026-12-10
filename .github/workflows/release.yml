@@ -94,11 +94,9 @@ jobs:
             $damageCandidates = ($serverText -split "`r?`n" | Select-String -Pattern '(?i)damage|bullet' | Select-Object -First 20).Line
             throw ("Expected one base bullet damage assignment equal to 25; found {0}. Candidates: {1}" -f $damageMatches.Count, ($damageCandidates -join ' | '))
           }
-          $damageRegex = [regex]::new($damagePattern)
-          $serverText = $damageRegex.Replace($serverText, [System.Text.RegularExpressions.MatchEvaluator]{
-            param($match)
-            return $match.Groups[1].Value + '10' + $match.Groups[3].Value
-          }, 1)
+          $oldDamageLine = $damageMatches[0].Value
+          $newDamageLine = $damageMatches[0].Groups[1].Value + '10' + $damageMatches[0].Groups[3].Value
+          $serverText = $serverText.Replace($oldDamageLine, $newDamageLine)
 
           if (!$serverText.Contains('POWERUP_MIN_DISTANCE = 90.0')) {
             throw 'Expected original POWERUP_MIN_DISTANCE=90.0 was not found after applying the powerup patch.'
