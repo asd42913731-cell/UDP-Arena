@@ -88,17 +88,17 @@ index a3d170b..b5a6d11 100644
  
          # Settings menu controls (centered in the game window).
 -        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 235, 680, 470)
-+        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 260, 680, 520)
++        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 340, 680, 680)
          mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 124, 245, 48)
          resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 44, 245, 48)
 -        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 79, 380, 52)
 -        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 173, 220, 54)
 -        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 173, 220, 54)
-+        fps_cycle_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 36 - 24, 130, 48)
-+        fps_custom_rect = pygame.Rect(VIEW_WIDTH // 2 + 185, VIEW_HEIGHT // 2 + 36 - 24, 105, 48)
-+        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 112, 380, 48)
-+        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 190, 220, 52)
-+        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 190, 220, 52)
++        fps_cycle_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 148, 130, 48)
++        fps_custom_rect = pygame.Rect(VIEW_WIDTH // 2 + 185, VIEW_HEIGHT // 2 + 148, 105, 48)
++        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 238, 380, 48)
++        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 288, 220, 48)
++        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 288, 220, 48)
 @@ -910,12 +959,30 @@ def main():
                  # The window's top-right X exits immediately.
                  send(net, server, {"type": "leave", "id": my_id})
