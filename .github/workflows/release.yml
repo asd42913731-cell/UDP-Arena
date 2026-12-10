@@ -59,6 +59,23 @@ jobs:
           $sourceDir = Join-Path $PWD 'current_source\UDP_Arena_MultiServer_Source'
           $assetDir = Join-Path $PWD 'retained_assets\udp_arena_windows_release'
 
+          # Apply the v1.0.8 runtime-source patch to the latest numbered source bundle.
+          $patchArchive = Join-Path $PWD 'powerups-v1.0.8.patch.gz'
+          if (!(Test-Path $patchArchive)) { throw 'Missing powerups-v1.0.8.patch.gz.' }
+          $patchPath = Join-Path $PWD 'powerups-v1.0.8.patch'
+          $inputStream = [System.IO.File]::OpenRead($patchArchive)
+          $outputStream = [System.IO.File]::Create($patchPath)
+          $gzipStream = New-Object System.IO.Compression.GzipStream($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          try {
+            $gzipStream.CopyTo($outputStream)
+          } finally {
+            $gzipStream.Dispose()
+            $outputStream.Dispose()
+            $inputStream.Dispose()
+          }
+          git apply --ignore-space-change $patchPath
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.8 powerup source patch.' }
+
           foreach ($file in @('client.py','launcher.py','server.py')) {
             $path = Join-Path $sourceDir $file
             if (!(Test-Path $path)) { throw "Missing updated source file: $file" }
