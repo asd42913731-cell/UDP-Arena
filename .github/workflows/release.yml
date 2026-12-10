@@ -67,6 +67,12 @@ jobs:
           if (!(Test-Path $latestClient)) { throw "Missing latest client source: $latestClient" }
           Copy-Item $latestClient (Join-Path $sourceDir 'client.py') -Force
 
+          # Apply the visual update to the client before copying it into the Windows build.
+          $hudPatchPath = Join-Path $PWD 'build\patches\UDP-Arena-Buff-HUD-Compact-v1.0.9.patch'
+          if (!(Test-Path $hudPatchPath)) { throw "Missing compact buff HUD patch: $hudPatchPath" }
+          git apply --directory=current_source/UDP_Arena_MultiServer_Source $hudPatchPath
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the compact buff HUD and powerup sprite patch.' }
+
           foreach ($file in @('client.py','launcher.py','server.py')) {
             $path = Join-Path $sourceDir $file
             if (!(Test-Path $path)) { throw "Missing updated source file: $file" }
@@ -77,6 +83,24 @@ jobs:
             $path = Join-Path $assetDir $file
             if (!(Test-Path $path)) { throw "Missing retained game asset: $file" }
             Copy-Item $path (Join-Path $PWD $file) -Force
+          }
+
+          # The sprites are separate transparent PNG assets, not generated circles.
+          $powerupSourceDir = Join-Path $PWD 'build\assets\powerups'
+          $powerupTargetDir = Join-Path $PWD 'assets\powerups'
+          $requiredPowerupIcons = @(
+            'bullet_speed.png',
+            'double_bullets.png',
+            'double_damage.png',
+            'large_bullets.png',
+            'move_speed.png',
+            'ricochet.png'
+          )
+          New-Item -ItemType Directory -Force -Path $powerupTargetDir | Out-Null
+          foreach ($iconName in $requiredPowerupIcons) {
+            $iconSource = Join-Path $powerupSourceDir $iconName
+            if (!(Test-Path $iconSource)) { throw "Missing 3D-style powerup sprite: $iconSource" }
+            Copy-Item $iconSource (Join-Path $powerupTargetDir $iconName) -Force
           }
 
       - name: Set up Python
@@ -93,10 +117,31 @@ jobs:
       - name: Build game client and launcher
         shell: cmd
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name ArenaClient --add-data "ruins_background.png;." client.py
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name ArenaClient --add-data "ruins_background.png;." --add-data "assets;assets" client.py
           if errorlevel 1 exit /b 1
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name "UDP Arena" launcher.py
           if errorlevel 1 exit /b 1
+
+      - name: Verify bundled power-up artwork
+        shell: pwsh
+        run: |
+          $bundleDir = Join-Path $PWD 'dist\ArenaClient'
+          $bundledNames = @(Get-ChildItem -Path $bundleDir -Recurse -File -Filter '*.png' |
+            Select-Object -ExpandProperty Name)
+          $requiredNames = @(
+            'bullet_speed.png',
+            'double_bullets.png',
+            'double_damage.png',
+            'large_bullets.png',
+            'move_speed.png',
+            'ricochet.png'
+          )
+          foreach ($iconName in $requiredNames) {
+            if ($bundledNames -notcontains $iconName) {
+              throw "Power-up artwork was not included in the Client package: $iconName"
+            }
+          }
+          Write-Host 'All six power-up sprites are included in ArenaClient.'
 
       - name: Build standalone console server
         shell: cmd
