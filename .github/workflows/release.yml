@@ -73,14 +73,13 @@ jobs:
             $outputStream.Dispose()
             $inputStream.Dispose()
           }
-          git apply --ignore-space-change $patchPath
+          git apply --directory=current_source --ignore-space-change $patchPath
           if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.8 powerup source patch.' }
 
-          # Apply the centered 3D buff HUD and pickup-order update.
-          $hudPatchPath = Join-Path $PWD 'buff-hud-3d-order.patch'
-          if (!(Test-Path $hudPatchPath)) { throw 'Missing buff-hud-3d-order.patch.' }
-          git apply --ignore-space-change $hudPatchPath
-          if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the 3D buff HUD patch.' }
+          # Use the latest full client source, which includes the centered 3D buff HUD.
+          $latestClient = Join-Path $PWD 'client.py'
+          if (!(Test-Path $latestClient)) { throw 'Missing latest client.py override.' }
+          Copy-Item $latestClient (Join-Path $sourceDir 'client.py') -Force
 
           foreach ($file in @('client.py','launcher.py','server.py')) {
             $path = Join-Path $sourceDir $file
