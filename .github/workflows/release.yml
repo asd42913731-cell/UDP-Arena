@@ -175,8 +175,8 @@ jobs:
           $client = Get-Content 'client.py' -Raw
           $server = Get-Content 'server.py' -Raw
           $clientChecks = @(
-            'FPS_PRESETS = (60, 90, 144, 0)',
-            'FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))',
+            'FPS_PRESETS = (30, 60, 90, 144, 200, 0)',
+            'FPS_DROPDOWN_OPTIONS = (("30 FPS", 30), ("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("200 FPS", 200), ("無限制", 0), ("自訂", None))',
             ('CLIENT_BUILD = "' + $env:RELEASE_TAG + '"'),
             'clock.tick(fps_limit)',
             'def valid_custom_fps(value):',
@@ -224,9 +224,9 @@ jobs:
           import client
           import server
 
-          assert client.FPS_PRESETS == (60, 90, 144, 0)
+          assert client.FPS_PRESETS == (30, 60, 90, 144, 200, 0)
           assert [label for label, _ in client.FPS_DROPDOWN_OPTIONS] == [
-              "60 FPS", "90 FPS", "144 FPS", "無限制", "自訂"
+              "30 FPS", "60 FPS", "90 FPS", "144 FPS", "200 FPS", "無限制", "自訂"
           ]
           assert client.valid_custom_fps("15") == 15
           assert client.valid_custom_fps("1000") == 1000

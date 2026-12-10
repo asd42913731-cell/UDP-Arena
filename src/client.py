@@ -82,8 +82,8 @@ else:
 
 VIEW_WIDTH, VIEW_HEIGHT = 1280, 720
 FPS = 60
-FPS_PRESETS = (60, 90, 144, 0)  # 0 means unlimited.
-FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))
+FPS_PRESETS = (30, 60, 90, 144, 200, 0)  # 0 means unlimited.
+FPS_DROPDOWN_OPTIONS = (("30 FPS", 30), ("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("200 FPS", 200), ("無限制", 0), ("自訂", None))
 CLIENT_BUILD = "dev"
 BG = (20, 24, 34)
 GRID = (34, 41, 55)
