@@ -87,16 +87,15 @@ jobs:
           $serverPath = Join-Path $PWD 'server.py'
           $serverText = Get-Content $serverPath -Raw
 
-          # Reduce the standard bullet damage from 25 to 10, without changing buff multipliers.
-          $damagePattern = '(?im)^([ \t]*[A-Za-z_]\w*damage\w*[ \t]*=[ \t]*)25(\.0)?([ \t]*(?:#.*)?)$'
-          $damageMatches = [regex]::Matches($serverText, $damagePattern)
-          if ($damageMatches.Count -ne 1) {
-            $damageCandidates = ($serverText -split "`r?`n" | Select-String -Pattern '(?i)damage|bullet' | Select-Object -First 20).Line
-            throw ("Expected one base bullet damage assignment equal to 25; found {0}. Candidates: {1}" -f $damageMatches.Count, ($damageCandidates -join ' | '))
+          # Reduce standard bullet damage from 25 to 10; use a literal match to handle CRLF source files.
+          $oldDamageLine = 'BULLET_DAMAGE = 25'
+          if (!$serverText.Contains($oldDamageLine)) {
+            throw 'Expected standard bullet damage line "BULLET_DAMAGE = 25" was not found.'
           }
-          $oldDamageLine = $damageMatches[0].Value
-          $newDamageLine = $damageMatches[0].Groups[1].Value + '10' + $damageMatches[0].Groups[3].Value
-          $serverText = $serverText.Replace($oldDamageLine, $newDamageLine)
+          if (([regex]::Matches($serverText, [regex]::Escape($oldDamageLine))).Count -ne 1) {
+            throw 'Expected exactly one standard bullet damage line.'
+          }
+          $serverText = $serverText.Replace($oldDamageLine, 'BULLET_DAMAGE = 10')
 
           if (!$serverText.Contains('POWERUP_MIN_DISTANCE = 90.0')) {
             throw 'Expected original POWERUP_MIN_DISTANCE=90.0 was not found after applying the powerup patch.'
@@ -206,7 +205,7 @@ jobs:
           if (!$server.Contains('"owner": pid')) {
             throw 'Server bullet records do not carry their shooter ID; local red bullet coloring would not work.'
           }
-          if ($server -notmatch '(?im)^\s*[A-Za-z_]\w*damage\w*\s*=\s*10(?:\.0)?(?:\s*#.*)?$') {
+          if (!$server.Contains('BULLET_DAMAGE = 10')) {
             throw 'Standard bullet damage is not set to 10.'
           }
           $serverChecks = @(
@@ -252,12 +251,9 @@ jobs:
           assert not client.is_local_bullet({"owner": "other-id"}, "same-id")
           assert not client.is_local_bullet({}, "same-id")
           assert client.CLIENT_BUILD == server.SERVER_BUILD
-          import pathlib, re
+          import pathlib
           packaged_server_source = pathlib.Path(server.__file__).read_text(encoding="utf-8")
-          assert re.search(
-              r"(?im)^\s*[A-Za-z_]\w*damage\w*\s*=\s*10(?:\.0)?(?:\s*#.*)?$",
-              packaged_server_source,
-          ), "Standard bullet damage is not 10."
+          assert "BULLET_DAMAGE = 10" in packaged_server_source, "Standard bullet damage is not 10."
 
           assert server.POWERUP_MIN_DISTANCE == 150.0
           assert server.POWERUP_MAX_DISTANCE == 260.0
