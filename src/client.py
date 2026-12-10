@@ -82,6 +82,7 @@ else:
 
 VIEW_WIDTH, VIEW_HEIGHT = 1280, 720
 FPS = 60
+FPS_PRESETS = (30, 60, 90, 144, 200, 0)  # 0 means unlimited.
 BG = (20, 24, 34)
 GRID = (34, 41, 55)
 WHITE = (238, 242, 248)
@@ -106,9 +107,14 @@ POWERUP_VISUALS = {
     "large_bullets": ((190, 105, 255), "巨大子彈"),
     "move_speed": ((75, 220, 155), "移動加速"),
 }
-POWERUP_ICON_FILES = {
-    kind: os.path.join("assets", "powerups", f"{kind}.png")
-    for kind in POWERUP_ORDER
+POWERUP_ICON_ATLAS_FILE = os.path.join("assets", "powerups", "powerup_atlas.png")
+POWERUP_ICON_CELLS = {
+    "double_bullets": (0, 0),
+    "bullet_speed": (1, 0),
+    "double_damage": (2, 0),
+    "large_bullets": (0, 1),
+    "move_speed": (1, 1),
+    "ricochet": (2, 1),
 }
 BUFF_DURATION_SECONDS = 10.0
 
@@ -121,6 +127,31 @@ def available_resolutions(mode):
     if mode == "視窗化":
         return WINDOW_RESOLUTIONS
     return FULLSCREEN_RESOLUTIONS
+
+
+def fps_settings_path():
+    """Keep the local render-FPS preference separate from shared server data."""
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "UDP Arena", "client_settings.json")
+
+
+def load_fps_limit():
+    try:
+        with open(fps_settings_path(), "r", encoding="utf-8") as handle:
+            value = int(json.load(handle).get("fps_limit", FPS))
+        return 0 if value == 0 else max(15, min(1000, value))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return FPS
+
+
+def save_fps_limit(value):
+    try:
+        path = fps_settings_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"fps_limit": int(value)}, handle)
+    except OSError as exc:
+        print(f"無法保存 FPS 設定：{exc}")
 
 
 def apply_display_settings(mode, resolution):
@@ -241,98 +272,64 @@ def bundled_asset_path(relative_path):
 
 
 def load_powerup_icons(size=56):
-    """Load the six transparent, pseudo-3D powerup sprites once at startup."""
+    """Split one transparent 3x2 atlas into six distinct 3D-style powerup sprites."""
+    try:
+        atlas = pygame.image.load(bundled_asset_path(POWERUP_ICON_ATLAS_FILE)).convert_alpha()
+    except (pygame.error, OSError) as exc:
+        print(f"道具圖集載入失敗：{exc}")
+        return {}
+
+    cell_w = atlas.get_width() // 3
+    cell_h = atlas.get_height() // 2
+    if cell_w <= 0 or cell_h <= 0 or atlas.get_width() % 3 or atlas.get_height() % 2:
+        print("道具圖集尺寸錯誤：必須是 3 欄 × 2 列。")
+        return {}
+
     icons = {}
-    for kind, relative_path in POWERUP_ICON_FILES.items():
-        try:
-            source = pygame.image.load(bundled_asset_path(relative_path)).convert_alpha()
-            icons[kind] = pygame.transform.smoothscale(source, (size, size))
-        except (pygame.error, OSError) as exc:
-            print(f"道具圖片載入失敗（{kind}）：{exc}")
+    for kind, (column, row) in POWERUP_ICON_CELLS.items():
+        cell = atlas.subsurface(pygame.Rect(column * cell_w, row * cell_h, cell_w, cell_h)).copy()
+        icons[kind] = pygame.transform.smoothscale(cell, (size, size))
     return icons
 
 
-def draw_powerup_buff_card(screen, rect, color, label, icon, progress, label_font, ui_scale):
-    """Draw a compact pseudo-3D buff card with a smoothly draining progress bar."""
+def draw_powerup_buff_status(screen, rect, color, label, icon, progress, label_font, ui_scale):
+    """Draw only the buff name and a slim, translucent duration bar."""
     x, y, width, height = rect
-    radius = max(9, int(round(13 * ui_scale)))
-    inset = max(2, int(round(3 * ui_scale)))
 
-    light = tuple(min(255, int(channel + (255 - channel) * 0.42)) for channel in color)
-    dark = tuple(max(0, int(channel * 0.48)) for channel in color)
-
-    # Drop shadow and a faint colored underglow make the panel float above the arena.
-    shadow = pygame.Surface((width + 12, height + 12), pygame.SRCALPHA)
-    pygame.draw.rect(shadow, (0, 0, 0, 175), (5, 7, width, height), border_radius=radius)
-    pygame.draw.rect(shadow, (*color, 48), (4, 4, width, height), border_radius=radius)
-    screen.blit(shadow, (x - 4, y - 4))
-
-    panel = pygame.Surface((width, height), pygame.SRCALPHA)
-    panel_rect = panel.get_rect()
-    pygame.draw.rect(panel, (5, 9, 18, 250), panel_rect, border_radius=radius)
-    pygame.draw.rect(panel, (*color, 250), panel_rect, max(1, int(round(2 * ui_scale))),
-                     border_radius=radius)
-
-    inner_rect = pygame.Rect(inset, inset, width - inset * 2, height - inset * 2)
-    pygame.draw.rect(panel, (19, 28, 44, 250), inner_rect,
-                     border_radius=max(6, radius - inset))
-    # Beveled top/left highlights and bottom/right shadows create a raised frame.
-    pygame.draw.line(panel, (*light, 245), (radius, inset), (width - radius, inset),
-                     max(1, int(round(2 * ui_scale))))
-    pygame.draw.line(panel, (*light, 190), (inset + 1, radius),
-                     (inset + 1, height - radius), max(1, int(round(ui_scale))))
-    pygame.draw.line(panel, (*dark, 255), (radius, height - inset - 1),
-                     (width - radius, height - inset - 1), max(1, int(round(2 * ui_scale))))
-    pygame.draw.line(panel, (*dark, 230), (width - inset - 1, radius),
-                     (width - inset - 1, height - radius), max(1, int(round(ui_scale))))
-
-    # A short luminous rail ties each card to the matching powerup color.
-    rail_x = int(round(7 * ui_scale))
-    rail_y = int(round(13 * ui_scale))
-    rail_h = height - rail_y * 2
-    pygame.draw.rect(panel, (*color, 235),
-                     (rail_x, rail_y, max(2, int(round(3 * ui_scale))), rail_h),
-                     border_radius=max(1, int(round(2 * ui_scale))))
-    screen.blit(panel, (x, y))
-
-    icon_size = int(round(50 * ui_scale))
-    icon_x = x + int(round(13 * ui_scale))
+    # No card panel: a small icon, name and slim bar keep the arena visible.
+    title_surface = label_font.render(label, True, (244, 247, 252))
+    title_shadow = label_font.render(label, True, (10, 13, 20))
+    icon_size = max(18, int(round(22 * ui_scale)))
+    icon_x = x + int(round(2 * ui_scale))
     icon_y = y + (height - icon_size) // 2
-    glow = pygame.Surface((icon_size + 12, icon_size + 12), pygame.SRCALPHA)
-    pygame.draw.circle(glow, (*color, 45), glow.get_rect().center,
-                       int(round(icon_size * 0.48)))
-    screen.blit(glow, (icon_x - 6, icon_y - 6))
     if icon is not None:
         icon_display = pygame.transform.smoothscale(icon, (icon_size, icon_size))
         screen.blit(icon_display, (icon_x, icon_y))
+    content_x = icon_x + icon_size + int(round(5 * ui_scale))
+    title_rect = title_surface.get_rect(midleft=(content_x, y + int(round(9 * ui_scale))))
+    screen.blit(title_shadow, title_rect.move(1, 1))
+    screen.blit(title_surface, title_rect)
 
-    content_x = icon_x + icon_size + int(round(8 * ui_scale))
-    content_y = y + int(round(12 * ui_scale))
-    title_surface = label_font.render(label, True, WHITE)
-    title_shadow = label_font.render(label, True, (2, 5, 10))
-    screen.blit(title_shadow, (content_x + 1, content_y + 2))
-    screen.blit(title_surface, (content_x, content_y))
+    track_w = max(30, width - (content_x - x) - int(round(5 * ui_scale)))
+    track_h = max(4, int(round(5 * ui_scale)))
+    track_rect = pygame.Rect(0, 0, track_w, track_h)
+    track_rect.center = (content_x + track_w // 2, y + height - int(round(6 * ui_scale)))
 
-    track_h = max(7, int(round(9 * ui_scale)))
-    track_y = y + height - int(round(20 * ui_scale))
-    track_w = max(16, x + width - int(round(13 * ui_scale)) - content_x)
-    track_rect = pygame.Rect(content_x, track_y, track_w, track_h)
-    pygame.draw.rect(screen, (3, 7, 14), track_rect.inflate(2, 3),
-                     border_radius=track_h // 2 + 2)
-    pygame.draw.rect(screen, (48, 59, 76), track_rect, border_radius=track_h // 2)
-    pygame.draw.line(screen, (83, 96, 116), (track_rect.x + 4, track_rect.y + 1),
-                     (track_rect.right - 4, track_rect.y + 1), 1)
+    track_layer = pygame.Surface(track_rect.size, pygame.SRCALPHA)
+    pygame.draw.rect(track_layer, (12, 18, 28, 125), track_layer.get_rect(),
+                     border_radius=track_h // 2 + 1)
+    pygame.draw.rect(track_layer, (225, 234, 246, 55), track_layer.get_rect(), 1,
+                     border_radius=track_h // 2 + 1)
+    screen.blit(track_layer, track_rect)
 
     ratio = max(0.0, min(1.0, float(progress)))
-    fill_w = int(round(track_rect.width * ratio))
-    if fill_w > 0:
-        fill_rect = pygame.Rect(track_rect.x, track_rect.y, fill_w, track_h)
-        pygame.draw.rect(screen, color, fill_rect, border_radius=track_h // 2)
-        if fill_w > 4:
-            pygame.draw.line(screen, (*light, 255), (fill_rect.x + 3, fill_rect.y + 1),
-                             (fill_rect.right - 3, fill_rect.y + 1), 1)
-            pygame.draw.line(screen, (*dark, 230), (fill_rect.x + 3, fill_rect.bottom - 2),
-                             (fill_rect.right - 3, fill_rect.bottom - 2), 1)
+    fill_w = max(0, int(round((track_w - 2) * ratio)))
+    if fill_w:
+        fill_rect = pygame.Rect(track_rect.x + 1, track_rect.y + 1,
+                                fill_w, max(2, track_h - 2))
+        fill_color = tuple(min(255, int(channel * 0.82 + 255 * 0.18)) for channel in color)
+        pygame.draw.rect(screen, fill_color, fill_rect,
+                         border_radius=max(1, track_h // 2))
 
 
 def main():
@@ -366,6 +363,9 @@ def main():
     pygame.display.set_caption("UDP Arena Battle - 輸入玩家名稱")
     _window_handle = pygame.display.get_wm_info().get("window")
     clock = pygame.time.Clock()
+    fps_limit = load_fps_limit()
+    fps_custom_buffer = str(fps_limit) if fps_limit not in FPS_PRESETS else ""
+    fps_custom_editing = False
     powerup_icons = load_powerup_icons()
     # Local monotonic expiries let the HUD progress bars drain smoothly between
     # the server's 30 Hz state packets, without showing numeric countdowns.
@@ -840,7 +840,7 @@ def main():
 
     while running:
         now = time.monotonic()
-        clock.tick(FPS)
+        clock.tick(fps_limit)
         room_own_snapshot = next((q for q in players if q.get("id") == my_id), None)
         late_join_waiting = bool(
             room_state in ("playing", "results")
@@ -858,12 +858,14 @@ def main():
             last_join = now
 
         # Settings menu controls (centered in the game window).
-        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 235, 680, 470)
+        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 340, 680, 680)
         mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 124, 245, 48)
         resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 44, 245, 48)
-        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 79, 380, 52)
-        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 173, 220, 54)
-        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 173, 220, 54)
+        fps_cycle_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 148, 130, 48)
+        fps_custom_rect = pygame.Rect(VIEW_WIDTH // 2 + 185, VIEW_HEIGHT // 2 + 148, 105, 48)
+        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 238, 380, 48)
+        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 288, 220, 48)
+        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 288, 220, 48)
         game_mode_options = [pygame.Rect(mode_button.x, mode_button.bottom + 3 + i * 38, mode_button.width, 36) for i in range(len(DISPLAY_MODES))]
         game_resolution_options = [pygame.Rect(resolution_button.x, resolution_button.bottom + 3 + i * 34, resolution_button.width, 32) for i in range(len(available_resolutions(display_mode)))]
 
@@ -908,13 +910,31 @@ def main():
                 send(net, server, {"type": "leave", "id": my_id})
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                if name_editing:
+                if fps_custom_editing:
+                    fps_custom_editing = False
+                    pygame.key.stop_text_input()
+                elif name_editing:
                     commit_room_name()
                 else:
                     # ESC opens settings; pressing it again closes the menu.
                     settings_open = not settings_open
                     game_dropdown_open = None
                     context_target_id = None
+            elif event.type == pygame.TEXTINPUT and fps_custom_editing and settings_open:
+                digits = "".join(ch for ch in event.text if ch.isdigit())
+                if len(fps_custom_buffer) + len(digits) <= 4:
+                    fps_custom_buffer += digits
+            elif event.type == pygame.KEYDOWN and fps_custom_editing and settings_open:
+                if event.key == pygame.K_BACKSPACE:
+                    fps_custom_buffer = fps_custom_buffer[:-1]
+                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    if fps_custom_buffer:
+                        chosen_fps = int(fps_custom_buffer)
+                        if chosen_fps == 0 or 15 <= chosen_fps <= 1000:
+                            fps_limit = chosen_fps
+                            save_fps_limit(fps_limit)
+                            fps_custom_editing = False
+                            pygame.key.stop_text_input()
             elif event.type == pygame.TEXTEDITING and name_editing and room_screen_active:
                 # Keep the IME composition and its active cursor/selection in
                 # sync so Windows Zhuyin shows its native candidate dropdown.
@@ -985,6 +1005,24 @@ def main():
                     game_dropdown_open = None
                     screen = apply_display_settings(display_mode, selected_resolution)
                     window_handle = pygame.display.get_wm_info().get("window")
+                elif fps_cycle_button.collidepoint(event.pos):
+                    try:
+                        current_index = FPS_PRESETS.index(fps_limit)
+                    except ValueError:
+                        current_index = -1
+                    fps_limit = FPS_PRESETS[(current_index + 1) % len(FPS_PRESETS)]
+                    fps_custom_buffer = ""
+                    fps_custom_editing = False
+                    pygame.key.stop_text_input()
+                    save_fps_limit(fps_limit)
+                elif fps_custom_rect.collidepoint(event.pos):
+                    fps_custom_buffer = str(fps_limit) if fps_limit not in FPS_PRESETS else ""
+                    fps_custom_editing = True
+                    pygame.key.start_text_input()
+                    pygame.key.set_text_input_rect(
+                        pygame.Rect(fps_custom_rect.x + 6, fps_custom_rect.y + 5,
+                                    fps_custom_rect.width - 12, fps_custom_rect.height - 10)
+                    )
                 elif mode_button.collidepoint(event.pos):
                     game_dropdown_open = None if game_dropdown_open == "mode" else "mode"
                 elif resolution_button.collidepoint(event.pos):
@@ -1510,40 +1548,47 @@ def main():
             else:
                 screen.fill(BG)
             pygame.draw.rect(screen, (110, 125, 150), (0, 0, VIEW_WIDTH - 1, VIEW_HEIGHT - 1), max(2, VIEW_WIDTH // 640))
-            if remaining_seconds is not None:
-                secs = max(0, int(remaining_seconds + 0.999))
-                timer_text = font.render(f"剩餘時間 {secs // 60:02d}:{secs % 60:02d}", True, YELLOW)
-                timer_panel = timer_text.get_rect(center=(VIEW_WIDTH // 2, 24)).inflate(30, 16)
-                timer_layer = pygame.Surface(timer_panel.size, pygame.SRCALPHA)
-                pygame.draw.rect(timer_layer, (8, 12, 19, 160), timer_layer.get_rect(), border_radius=8)
-                screen.blit(timer_layer, timer_panel)
-                screen.blit(timer_text, timer_text.get_rect(center=timer_panel.center))
-
             scale = min(VIEW_WIDTH / world_width, VIEW_HEIGHT / world_height)
             player_r = max(5, int(round(player_radius * scale)))
             for item in powerups:
                 sx, sy = world_to_screen(item["x"], item["y"], world_width, world_height)
                 kind = item.get("kind")
                 visual = POWERUP_VISUALS.get(kind)
-                item_size = max(34, int(round(52 * min(1.0, VIEW_WIDTH / 1280.0))))
+                item_size = max(54, int(round(62 * min(1.15, VIEW_WIDTH / 1280.0))))
                 item_r = item_size // 2
                 if -item_r <= sx <= VIEW_WIDTH + item_r and -item_r <= sy <= VIEW_HEIGHT + item_r:
-                    if visual:
-                        color, _label = visual
-                        pulse = 2 + int(2 * (0.5 + 0.5 * math.sin(time.monotonic() * 4.0)))
-                        pygame.draw.circle(screen, color, (sx, sy), item_r + pulse + 3, 2)
+                    color = visual[0] if visual else (150, 190, 230)
                     icon = powerup_icons.get(kind)
                     if icon is not None:
+                        # A faint ground shadow gives the illustrated 3D sprite depth
+                        # without drawing a filled sphere behind it.
+                        shadow = pygame.Surface((item_size + 12, max(10, item_size // 3)), pygame.SRCALPHA)
+                        pygame.draw.ellipse(shadow, (0, 0, 0, 92), shadow.get_rect())
+                        screen.blit(shadow, shadow.get_rect(center=(sx, sy + item_size // 3)))
                         icon_display = pygame.transform.smoothscale(icon, (item_size, item_size))
                         screen.blit(icon_display, icon_display.get_rect(center=(sx, sy)))
                     elif visual:
-                        pygame.draw.circle(screen, visual[0], (sx, sy), item_r)
+                        # Asset-missing fallback is a faceted crystal, never a plain ball.
+                        pulse = 1 + int(2 * (0.5 + 0.5 * math.sin(time.monotonic() * 4.0)))
+                        points = [
+                            (sx, sy - item_r - pulse),
+                            (sx + int(item_r * 0.72), sy - int(item_r * 0.20)),
+                            (sx + int(item_r * 0.48), sy + int(item_r * 0.72)),
+                            (sx, sy + item_r),
+                            (sx - int(item_r * 0.48), sy + int(item_r * 0.72)),
+                            (sx - int(item_r * 0.72), sy - int(item_r * 0.20)),
+                        ]
+                        pygame.draw.polygon(screen, color, points)
+                        pygame.draw.polygon(screen, (245, 250, 255), points, max(1, int(2 * scale)))
+                        pygame.draw.line(screen, (255, 255, 255), (sx, sy - item_r // 2),
+                                         (sx, sy + item_r // 2), max(1, int(scale)))
 
             for b in bullets:
                 sx, sy = world_to_screen(b["x"], b["y"], world_width, world_height)
                 bullet_r = max(2, int(round(float(b.get("radius", 5)) * scale)))
                 if -bullet_r <= sx <= VIEW_WIDTH + bullet_r and -bullet_r <= sy <= VIEW_HEIGHT + bullet_r:
-                    pygame.draw.circle(screen, YELLOW, (sx, sy), bullet_r)
+                    bullet_color = RED if b.get("owner") == my_id else YELLOW
+                    pygame.draw.circle(screen, bullet_color, (sx, sy), bullet_r)
 
             for index, p in enumerate(players):
                 if not p.get("in_game", True):
@@ -1634,24 +1679,26 @@ def main():
                         buff_items.append((kind, seconds_left))
 
             if buff_items:
-                ui_scale = max(0.82, min(1.30, VIEW_WIDTH / 1280.0))
-                card_w = int(round(176 * ui_scale))
-                card_h = int(round(72 * ui_scale))
-                card_gap = int(round(10 * ui_scale))
-                total_w = len(buff_items) * card_w + (len(buff_items) - 1) * card_gap
+                # A compact, transparent row: names and thin bars only.
+                # Its small footprint keeps players visible when they move along the bottom edge.
+                ui_scale = max(0.90, min(1.20, VIEW_WIDTH / 1280.0))
+                item_w = int(round(130 * ui_scale))
+                item_h = int(round(34 * ui_scale))
+                item_gap = int(round(16 * ui_scale))
+                total_w = len(buff_items) * item_w + (len(buff_items) - 1) * item_gap
                 start_x = (VIEW_WIDTH - total_w) // 2
-                card_y = VIEW_HEIGHT - card_h - int(round(22 * ui_scale))
+                item_y = VIEW_HEIGHT - item_h - int(round(10 * ui_scale))
                 label_font = pygame.font.Font(
-                    chinese_font, max(13, int(round(16 * ui_scale)))
+                    chinese_font, max(12, int(round(14 * ui_scale)))
                 )
                 for buff_index, (kind, seconds_left) in enumerate(buff_items):
                     color, label = POWERUP_VISUALS[kind]
-                    card_x = start_x + buff_index * (card_w + card_gap)
+                    item_x = start_x + buff_index * (item_w + item_gap)
                     icon = powerup_icons.get(kind)
                     ratio = max(0.0, min(1.0, seconds_left / BUFF_DURATION_SECONDS))
-                    draw_powerup_buff_card(
+                    draw_powerup_buff_status(
                         screen,
-                        (card_x, card_y, card_w, card_h),
+                        (item_x, item_y, item_w, item_h),
                         color,
                         label,
                         icon,
@@ -1729,16 +1776,27 @@ def main():
             mouse_pos = pygame.mouse.get_pos()
             mode_caption = font.render("顯示模式", True, WHITE)
             resolution_caption = font.render("解析度", True, WHITE)
+            fps_caption = font.render("FPS 上限", True, WHITE)
             screen.blit(mode_caption, mode_caption.get_rect(midleft=(settings_panel.x + 65, mode_button.centery)))
             screen.blit(resolution_caption, resolution_caption.get_rect(midleft=(settings_panel.x + 65, resolution_button.centery)))
+            screen.blit(fps_caption, fps_caption.get_rect(midleft=(settings_panel.x + 65, fps_cycle_button.centery)))
             mode_value = display_mode
             resolution_value = f"{selected_resolution[0]} × {selected_resolution[1]}"
-            for rect, label in ((mode_button, mode_value), (resolution_button, resolution_value)):
+            fps_value = "無限制" if fps_limit == 0 else f"{fps_limit} FPS"
+            for rect, label in ((mode_button, mode_value), (resolution_button, resolution_value),
+                                (fps_cycle_button, fps_value)):
                 hovered = rect.collidepoint(mouse_pos)
                 pygame.draw.rect(screen, (65, 85, 115) if hovered else (43, 53, 72), rect, border_radius=8)
                 pygame.draw.rect(screen, (125, 145, 175), rect, 1, border_radius=8)
                 txt = font.render(label, True, WHITE)
                 screen.blit(txt, txt.get_rect(center=rect.center))
+            pygame.draw.rect(screen, (42, 53, 72), fps_custom_rect, border_radius=8)
+            pygame.draw.rect(screen, (245, 205, 75) if fps_custom_editing else (125, 145, 175),
+                             fps_custom_rect, 2 if fps_custom_editing else 1, border_radius=8)
+            custom_text = small.render(fps_custom_buffer or "自訂", True, WHITE)
+            screen.blit(custom_text, custom_text.get_rect(center=fps_custom_rect.center))
+            fps_hint = small.render("點擊切換常用數值；右側可輸入 15–1000，0 = 無限制，按 Enter 套用", True, MUTED)
+            screen.blit(fps_hint, fps_hint.get_rect(center=(VIEW_WIDTH // 2, fps_cycle_button.bottom + 16)))
             resume_color = (65, 125, 185) if resume_button.collidepoint(mouse_pos) else (48, 95, 145)
             change_color = (75, 115, 155) if change_server_button.collidepoint(mouse_pos) else (53, 83, 116)
             quit_color = (175, 65, 75) if quit_button.collidepoint(mouse_pos) else (135, 50, 60)
