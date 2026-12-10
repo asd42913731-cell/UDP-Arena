@@ -1,0 +1,210 @@
+diff --git a/client.py b/client.py
+index a3d170b..b5a6d11 100644
+@@ -81,6 +81,7 @@ else:
+ 
+ VIEW_WIDTH, VIEW_HEIGHT = 1280, 720
+ FPS = 60
++FPS_PRESETS = (30, 60, 90, 144, 200, 0)  # 0 means unlimited.
+ BG = (20, 24, 34)
+ GRID = (34, 41, 55)
+ WHITE = (238, 242, 248)
+@@ -123,3 +124,28 @@ def available_resolutions(mode):
+     return FULLSCREEN_RESOLUTIONS
+ 
+ 
++def fps_settings_path():
++    """Keep the local render-FPS preference separate from shared server data."""
++    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
++    return os.path.join(base, "UDP Arena", "client_settings.json")
++
++
++def load_fps_limit():
++    try:
++        with open(fps_settings_path(), "r", encoding="utf-8") as handle:
++            value = int(json.load(handle).get("fps_limit", FPS))
++        return 0 if value == 0 else max(15, min(1000, value))
++    except (OSError, ValueError, TypeError, json.JSONDecodeError):
++        return FPS
++
++
++def save_fps_limit(value):
++    try:
++        path = fps_settings_path()
++        os.makedirs(os.path.dirname(path), exist_ok=True)
++        with open(path, "w", encoding="utf-8") as handle:
++            json.dump({"fps_limit": int(value)}, handle)
++    except OSError as exc:
++        print(f"無法保存 FPS 設定：{exc}")
++
++
+@@ -255,7 +289,7 @@ def load_powerup_icons(size=56):
+     return icons
+ 
+ 
+-def draw_powerup_buff_status(screen, rect, color, label, progress, label_font, ui_scale):
++def draw_powerup_buff_status(screen, rect, color, label, icon, progress, label_font, ui_scale):
+     """Draw only the buff name and a slim, translucent duration bar."""
+     x, y, width, height = rect
+ 
+@@ -263,11 +297,18 @@ def draw_powerup_buff_status(screen, rect, color, label, progress, label_font, ui_scale):
+-    # No card panel or icon: the arena and players remain visible underneath.
++    # No card panel: a small icon, name and slim bar keep the arena visible.
+     title_surface = label_font.render(label, True, (244, 247, 252))
+     title_shadow = label_font.render(label, True, (10, 13, 20))
+-    title_rect = title_surface.get_rect(center=(x + width // 2, y + int(round(9 * ui_scale))))
++    icon_size = max(18, int(round(22 * ui_scale)))
++    icon_x = x + int(round(2 * ui_scale))
++    icon_y = y + (height - icon_size) // 2
++    if icon is not None:
++        icon_display = pygame.transform.smoothscale(icon, (icon_size, icon_size))
++        screen.blit(icon_display, (icon_x, icon_y))
++    content_x = icon_x + icon_size + int(round(5 * ui_scale))
++    title_rect = title_surface.get_rect(midleft=(content_x, y + int(round(9 * ui_scale))))
+     screen.blit(title_shadow, title_rect.move(1, 1))
+     screen.blit(title_surface, title_rect)
+ 
+-    track_w = max(42, int(round(width * 0.78)))
++    track_w = max(30, width - (content_x - x) - int(round(5 * ui_scale)))
+     track_h = max(4, int(round(5 * ui_scale)))
+     track_rect = pygame.Rect(0, 0, track_w, track_h)
+-    track_rect.center = (x + width // 2, y + height - int(round(6 * ui_scale)))
++    track_rect.center = (content_x + track_w // 2, y + height - int(round(6 * ui_scale)))
+@@ -365,4 +408,7 @@ def main():
+     pygame.display.set_caption("UDP Arena Battle - 輸入玩家名稱")
+     _window_handle = pygame.display.get_wm_info().get("window")
+     clock = pygame.time.Clock()
++    fps_limit = load_fps_limit()
++    fps_custom_buffer = str(fps_limit) if fps_limit not in FPS_PRESETS else ""
++    fps_custom_editing = False
+     powerup_icons = load_powerup_icons()
+@@ -840,5 +886,5 @@ def main():
+ 
+     while running:
+         now = time.monotonic()
+-        clock.tick(FPS)
++        clock.tick(fps_limit)
+         room_own_snapshot = next((q for q in players if q.get("id") == my_id), None)
+@@ -858,8 +904,10 @@ def main():
+ 
+         # Settings menu controls (centered in the game window).
+-        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 235, 680, 470)
++        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 260, 680, 520)
+         mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 124, 245, 48)
+         resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 44, 245, 48)
+-        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 79, 380, 52)
+-        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 173, 220, 54)
+-        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 173, 220, 54)
++        fps_cycle_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 36 - 24, 130, 48)
++        fps_custom_rect = pygame.Rect(VIEW_WIDTH // 2 + 185, VIEW_HEIGHT // 2 + 36 - 24, 105, 48)
++        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 112, 380, 48)
++        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 190, 220, 52)
++        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 190, 220, 52)
+@@ -910,12 +959,30 @@ def main():
+                 # The window's top-right X exits immediately.
+                 send(net, server, {"type": "leave", "id": my_id})
+                 running = False
+             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+-                if name_editing:
++                if fps_custom_editing:
++                    fps_custom_editing = False
++                    pygame.key.stop_text_input()
++                elif name_editing:
+                     commit_room_name()
+                 else:
+                     # ESC opens settings; pressing it again closes the menu.
+                     settings_open = not settings_open
+                     game_dropdown_open = None
+                     context_target_id = None
++            elif event.type == pygame.TEXTINPUT and fps_custom_editing and settings_open:
++                digits = "".join(ch for ch in event.text if ch.isdigit())
++                if len(fps_custom_buffer) + len(digits) <= 4:
++                    fps_custom_buffer += digits
++            elif event.type == pygame.KEYDOWN and fps_custom_editing and settings_open:
++                if event.key == pygame.K_BACKSPACE:
++                    fps_custom_buffer = fps_custom_buffer[:-1]
++                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
++                    if fps_custom_buffer:
++                        chosen_fps = int(fps_custom_buffer)
++                        if chosen_fps == 0 or 15 <= chosen_fps <= 1000:
++                            fps_limit = chosen_fps
++                            save_fps_limit(fps_limit)
++                            fps_custom_editing = False
++                            pygame.key.stop_text_input()
+             elif event.type == pygame.TEXTEDITING and name_editing and room_screen_active:
+@@ -984,5 +1063,23 @@ def main():
+                     game_dropdown_open = None
+                     screen = apply_display_settings(display_mode, selected_resolution)
+                     window_handle = pygame.display.get_wm_info().get("window")
++                elif fps_cycle_button.collidepoint(event.pos):
++                    try:
++                        current_index = FPS_PRESETS.index(fps_limit)
++                    except ValueError:
++                        current_index = -1
++                    fps_limit = FPS_PRESETS[(current_index + 1) % len(FPS_PRESETS)]
++                    fps_custom_buffer = ""
++                    fps_custom_editing = False
++                    pygame.key.stop_text_input()
++                    save_fps_limit(fps_limit)
++                elif fps_custom_rect.collidepoint(event.pos):
++                    fps_custom_buffer = str(fps_limit) if fps_limit not in FPS_PRESETS else ""
++                    fps_custom_editing = True
++                    pygame.key.start_text_input()
++                    pygame.key.set_text_input_rect(
++                        pygame.Rect(fps_custom_rect.x + 6, fps_custom_rect.y + 5,
++                                    fps_custom_rect.width - 12, fps_custom_rect.height - 10)
++                    )
+                 elif mode_button.collidepoint(event.pos):
+                     game_dropdown_open = None if game_dropdown_open == "mode" else "mode"
+@@ -1550,4 +1647,5 @@ def main():
+                 sx, sy = world_to_screen(b["x"], b["y"], world_width, world_height)
+                 bullet_r = max(2, int(round(float(b.get("radius", 5)) * scale)))
+                 if -bullet_r <= sx <= VIEW_WIDTH + bullet_r and -bullet_r <= sy <= VIEW_HEIGHT + bullet_r:
+-                    pygame.draw.circle(screen, YELLOW, (sx, sy), bullet_r)
++                    bullet_color = RED if b.get("owner") == my_id else YELLOW
++                    pygame.draw.circle(screen, bullet_color, (sx, sy), bullet_r)
+@@ -1645,16 +1741,18 @@ def main():
+                 label_font = pygame.font.Font(
+                     chinese_font, max(12, int(round(14 * ui_scale)))
+                 )
+                 for buff_index, (kind, seconds_left) in enumerate(buff_items):
+                     color, label = POWERUP_VISUALS[kind]
+-                    item_x = start_x + buff_index * (item_w + item_gap)
++                    item_x = start_x + buff_index * (item_w + item_gap)
++                    icon = powerup_icons.get(kind)
+                     ratio = max(0.0, min(1.0, seconds_left / BUFF_DURATION_SECONDS))
+                     draw_powerup_buff_status(
+                         screen,
+                         (item_x, item_y, item_w, item_h),
+                         color,
+                         label,
++                        icon,
+                         ratio,
+                         label_font,
+                         ui_scale,
+                     )
+@@ -1729,12 +1827,23 @@ def main():
+             mode_caption = font.render("顯示模式", True, WHITE)
+             resolution_caption = font.render("解析度", True, WHITE)
++            fps_caption = font.render("FPS 上限", True, WHITE)
+             screen.blit(mode_caption, mode_caption.get_rect(midleft=(settings_panel.x + 65, mode_button.centery)))
+             screen.blit(resolution_caption, resolution_caption.get_rect(midleft=(settings_panel.x + 65, resolution_button.centery)))
++            screen.blit(fps_caption, fps_caption.get_rect(midleft=(settings_panel.x + 65, fps_cycle_button.centery)))
+             mode_value = display_mode
+             resolution_value = f"{selected_resolution[0]} × {selected_resolution[1]}"
+-            for rect, label in ((mode_button, mode_value), (resolution_button, resolution_value)):
++            fps_value = "無限制" if fps_limit == 0 else f"{fps_limit} FPS"
++            for rect, label in ((mode_button, mode_value), (resolution_button, resolution_value),
++                                (fps_cycle_button, fps_value)):
+                 hovered = rect.collidepoint(mouse_pos)
+                 pygame.draw.rect(screen, (65, 85, 115) if hovered else (43, 53, 72), rect, border_radius=8)
+                 pygame.draw.rect(screen, (125, 145, 175), rect, 1, border_radius=8)
+                 txt = font.render(label, True, WHITE)
+                 screen.blit(txt, txt.get_rect(center=rect.center))
++            pygame.draw.rect(screen, (42, 53, 72), fps_custom_rect, border_radius=8)
++            pygame.draw.rect(screen, (245, 205, 75) if fps_custom_editing else (125, 145, 175),
++                             fps_custom_rect, 2 if fps_custom_editing else 1, border_radius=8)
++            custom_text = small.render(fps_custom_buffer or "自訂", True, WHITE)
++            screen.blit(custom_text, custom_text.get_rect(center=fps_custom_rect.center))
++            fps_hint = small.render("點擊切換常用數值；右側可輸入 15–1000，0 = 無限制，按 Enter 套用", True, MUTED)
++            screen.blit(fps_hint, fps_hint.get_rect(center=(VIEW_WIDTH // 2, fps_cycle_button.bottom + 16)))
+*** End Patch

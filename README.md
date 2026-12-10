@@ -44,14 +44,15 @@ Launcher 提供兩個主要入口：
 
 Repository 根目錄只保留主要入口，建置素材集中在資料夾內：
 
-- `src/client.py`：目前正式 Client 原始碼，包含最新道具 HUD。
+- `src/client.py`：目前正式 Client 基礎原始碼。
 - `build/source/UDP-Arena-MultiServer-Source-v1.0.8.zip`：保留的 Server、Launcher 與測試基礎原始碼。
 - `build/assets/UDP-Arena-Retained-Assets.zip`：保留的原始美術與安裝設定，提供未修改的 `ruins_background.png` 及 `installer.iss`。
-- `src/assets/powerups/powerup_atlas.png`：透明背景的 3 欄 × 2 列道具圖集，包含雙發子彈、加速彈、傷害槌、巨大子彈、加速靴與反彈箭六種不同造型。
-- `build/patches/UDP-Arena-Powerups-Patch-v1.0.8.patch.gz`：套用至基礎原始碼的相容性修補。
-- `build/patches/UDP-Arena-Client-Visual-HUD-v1.0.10.patch`：六種道具圖集載入、移除畫面上方回合倒數，以及底部只顯示名稱與細進度條的更新。
+- `src/assets/powerups/powerup_atlas.png`：透明背景的 3 欄 × 2 列道具圖集，包含六種道具造型。
+- `build/patches/UDP-Arena-Powerups-Patch-v1.0.8.patch.gz`：Server 道具與 Buff 系統基礎修補。
+- `build/patches/UDP-Arena-Client-Visual-HUD-v1.0.10.patch`：道具圖集載入、移除畫面上方回合倒數、底部名稱與進度條 HUD。
+- `build/patches/UDP-Arena-Client-Options-v1.0.11.patch`：底部 Buff 小圖示、本人視角紅色子彈、FPS 上限／自訂設定。
 
-GitHub Actions 使用上述固定路徑，不再從根目錄掃描帶有 `(1)`、`(2)` 等尾碼的重複 ZIP。建置時會確認圖集存在、六個圖格都有圖像，並確認圖集已進入 Client 套件。
+GitHub Actions 使用固定路徑，不從根目錄掃描帶有 `(1)`、`(2)` 等尾碼的重複 ZIP。v1.0.11 建置會檢查 FPS、Buff 圖示、子彈 owner 色彩，以及道具生成環距離是否正確；Client、Server、Launcher 會先通過 Python 語法檢查，再進行 Windows 打包。
 
 發布新版本時，從最新 `main` 建立並發布新 tag（例如 `v1.0.2`）。GitHub Actions 成功後，Release 會包含：
 
