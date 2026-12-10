@@ -1,0 +1,200 @@
+--- a/client.py
++++ b/client.py
+@@ -252,87 +252,37 @@
+     return icons
+ 
+ 
+-def draw_powerup_buff_card(screen, rect, color, label, icon, progress, label_font, ui_scale):
+-    """Draw a compact pseudo-3D buff card with a smoothly draining progress bar."""
++def draw_powerup_buff_status(screen, rect, color, label, progress, label_font, ui_scale):
++    """Draw only the buff name and a slim, translucent duration bar."""
+     x, y, width, height = rect
+-    radius = max(9, int(round(13 * ui_scale)))
+-    inset = max(2, int(round(3 * ui_scale)))
+-
+-    light = tuple(min(255, int(channel + (255 - channel) * 0.42)) for channel in color)
+-    dark = tuple(max(0, int(channel * 0.48)) for channel in color)
+-
+-    # Drop shadow and a faint colored underglow make the panel float above the arena.
+-    shadow = pygame.Surface((width + 12, height + 12), pygame.SRCALPHA)
+-    pygame.draw.rect(shadow, (0, 0, 0, 175), (5, 7, width, height), border_radius=radius)
+-    pygame.draw.rect(shadow, (*color, 48), (4, 4, width, height), border_radius=radius)
+-    screen.blit(shadow, (x - 4, y - 4))
+-
+-    panel = pygame.Surface((width, height), pygame.SRCALPHA)
+-    panel_rect = panel.get_rect()
+-    pygame.draw.rect(panel, (5, 9, 18, 250), panel_rect, border_radius=radius)
+-    pygame.draw.rect(panel, (*color, 250), panel_rect, max(1, int(round(2 * ui_scale))),
+-                     border_radius=radius)
+-
+-    inner_rect = pygame.Rect(inset, inset, width - inset * 2, height - inset * 2)
+-    pygame.draw.rect(panel, (19, 28, 44, 250), inner_rect,
+-                     border_radius=max(6, radius - inset))
+-    # Beveled top/left highlights and bottom/right shadows create a raised frame.
+-    pygame.draw.line(panel, (*light, 245), (radius, inset), (width - radius, inset),
+-                     max(1, int(round(2 * ui_scale))))
+-    pygame.draw.line(panel, (*light, 190), (inset + 1, radius),
+-                     (inset + 1, height - radius), max(1, int(round(ui_scale))))
+-    pygame.draw.line(panel, (*dark, 255), (radius, height - inset - 1),
+-                     (width - radius, height - inset - 1), max(1, int(round(2 * ui_scale))))
+-    pygame.draw.line(panel, (*dark, 230), (width - inset - 1, radius),
+-                     (width - inset - 1, height - radius), max(1, int(round(ui_scale))))
+-
+-    # A short luminous rail ties each card to the matching powerup color.
+-    rail_x = int(round(7 * ui_scale))
+-    rail_y = int(round(13 * ui_scale))
+-    rail_h = height - rail_y * 2
+-    pygame.draw.rect(panel, (*color, 235),
+-                     (rail_x, rail_y, max(2, int(round(3 * ui_scale))), rail_h),
+-                     border_radius=max(1, int(round(2 * ui_scale))))
+-    screen.blit(panel, (x, y))
+-
+-    icon_size = int(round(50 * ui_scale))
+-    icon_x = x + int(round(13 * ui_scale))
+-    icon_y = y + (height - icon_size) // 2
+-    glow = pygame.Surface((icon_size + 12, icon_size + 12), pygame.SRCALPHA)
+-    pygame.draw.circle(glow, (*color, 45), glow.get_rect().center,
+-                       int(round(icon_size * 0.48)))
+-    screen.blit(glow, (icon_x - 6, icon_y - 6))
+-    if icon is not None:
+-        icon_display = pygame.transform.smoothscale(icon, (icon_size, icon_size))
+-        screen.blit(icon_display, (icon_x, icon_y))
+-
+-    content_x = icon_x + icon_size + int(round(8 * ui_scale))
+-    content_y = y + int(round(12 * ui_scale))
+-    title_surface = label_font.render(label, True, WHITE)
+-    title_shadow = label_font.render(label, True, (2, 5, 10))
+-    screen.blit(title_shadow, (content_x + 1, content_y + 2))
+-    screen.blit(title_surface, (content_x, content_y))
+-
+-    track_h = max(7, int(round(9 * ui_scale)))
+-    track_y = y + height - int(round(20 * ui_scale))
+-    track_w = max(16, x + width - int(round(13 * ui_scale)) - content_x)
+-    track_rect = pygame.Rect(content_x, track_y, track_w, track_h)
+-    pygame.draw.rect(screen, (3, 7, 14), track_rect.inflate(2, 3),
+-                     border_radius=track_h // 2 + 2)
+-    pygame.draw.rect(screen, (48, 59, 76), track_rect, border_radius=track_h // 2)
+-    pygame.draw.line(screen, (83, 96, 116), (track_rect.x + 4, track_rect.y + 1),
+-                     (track_rect.right - 4, track_rect.y + 1), 1)
++
++    # No card panel or icon: the arena and players remain visible underneath.
++    title_surface = label_font.render(label, True, (244, 247, 252))
++    title_shadow = label_font.render(label, True, (10, 13, 20))
++    title_rect = title_surface.get_rect(center=(x + width // 2, y + int(round(9 * ui_scale))))
++    screen.blit(title_shadow, title_rect.move(1, 1))
++    screen.blit(title_surface, title_rect)
++
++    track_w = max(42, int(round(width * 0.78)))
++    track_h = max(4, int(round(5 * ui_scale)))
++    track_rect = pygame.Rect(0, 0, track_w, track_h)
++    track_rect.center = (x + width // 2, y + height - int(round(6 * ui_scale)))
++
++    track_layer = pygame.Surface(track_rect.size, pygame.SRCALPHA)
++    pygame.draw.rect(track_layer, (12, 18, 28, 125), track_layer.get_rect(),
++                     border_radius=track_h // 2 + 1)
++    pygame.draw.rect(track_layer, (225, 234, 246, 55), track_layer.get_rect(), 1,
++                     border_radius=track_h // 2 + 1)
++    screen.blit(track_layer, track_rect)
+ 
+     ratio = max(0.0, min(1.0, float(progress)))
+-    fill_w = int(round(track_rect.width * ratio))
+-    if fill_w > 0:
+-        fill_rect = pygame.Rect(track_rect.x, track_rect.y, fill_w, track_h)
+-        pygame.draw.rect(screen, color, fill_rect, border_radius=track_h // 2)
+-        if fill_w > 4:
+-            pygame.draw.line(screen, (*light, 255), (fill_rect.x + 3, fill_rect.y + 1),
+-                             (fill_rect.right - 3, fill_rect.y + 1), 1)
+-            pygame.draw.line(screen, (*dark, 230), (fill_rect.x + 3, fill_rect.bottom - 2),
+-                             (fill_rect.right - 3, fill_rect.bottom - 2), 1)
++    fill_w = max(0, int(round((track_w - 2) * ratio)))
++    if fill_w:
++        fill_rect = pygame.Rect(track_rect.x + 1, track_rect.y + 1,
++                                fill_w, max(2, track_h - 2))
++        fill_color = tuple(min(255, int(channel * 0.82 + 255 * 0.18)) for channel in color)
++        pygame.draw.rect(screen, fill_color, fill_rect,
++                         border_radius=max(1, track_h // 2))
+ 
+ 
+ def main():
+@@ -1525,19 +1475,34 @@
+                 sx, sy = world_to_screen(item["x"], item["y"], world_width, world_height)
+                 kind = item.get("kind")
+                 visual = POWERUP_VISUALS.get(kind)
+-                item_size = max(34, int(round(52 * min(1.0, VIEW_WIDTH / 1280.0))))
++                item_size = max(54, int(round(62 * min(1.15, VIEW_WIDTH / 1280.0))))
+                 item_r = item_size // 2
+                 if -item_r <= sx <= VIEW_WIDTH + item_r and -item_r <= sy <= VIEW_HEIGHT + item_r:
+-                    if visual:
+-                        color, _label = visual
+-                        pulse = 2 + int(2 * (0.5 + 0.5 * math.sin(time.monotonic() * 4.0)))
+-                        pygame.draw.circle(screen, color, (sx, sy), item_r + pulse + 3, 2)
++                    color = visual[0] if visual else (150, 190, 230)
+                     icon = powerup_icons.get(kind)
+                     if icon is not None:
++                        # A faint ground shadow gives the illustrated 3D sprite depth
++                        # without drawing a filled sphere behind it.
++                        shadow = pygame.Surface((item_size + 12, max(10, item_size // 3)), pygame.SRCALPHA)
++                        pygame.draw.ellipse(shadow, (0, 0, 0, 92), shadow.get_rect())
++                        screen.blit(shadow, shadow.get_rect(center=(sx, sy + item_size // 3)))
+                         icon_display = pygame.transform.smoothscale(icon, (item_size, item_size))
+                         screen.blit(icon_display, icon_display.get_rect(center=(sx, sy)))
+                     elif visual:
+-                        pygame.draw.circle(screen, visual[0], (sx, sy), item_r)
++                        # Asset-missing fallback is a faceted crystal, never a plain ball.
++                        pulse = 1 + int(2 * (0.5 + 0.5 * math.sin(time.monotonic() * 4.0)))
++                        points = [
++                            (sx, sy - item_r - pulse),
++                            (sx + int(item_r * 0.72), sy - int(item_r * 0.20)),
++                            (sx + int(item_r * 0.48), sy + int(item_r * 0.72)),
++                            (sx, sy + item_r),
++                            (sx - int(item_r * 0.48), sy + int(item_r * 0.72)),
++                            (sx - int(item_r * 0.72), sy - int(item_r * 0.20)),
++                        ]
++                        pygame.draw.polygon(screen, color, points)
++                        pygame.draw.polygon(screen, (245, 250, 255), points, max(1, int(2 * scale)))
++                        pygame.draw.line(screen, (255, 255, 255), (sx, sy - item_r // 2),
++                                         (sx, sy + item_r // 2), max(1, int(scale)))
+ 
+             for b in bullets:
+                 sx, sy = world_to_screen(b["x"], b["y"], world_width, world_height)
+@@ -1634,27 +1599,27 @@
+                         buff_items.append((kind, seconds_left))
+ 
+             if buff_items:
+-                ui_scale = max(0.82, min(1.30, VIEW_WIDTH / 1280.0))
+-                card_w = int(round(176 * ui_scale))
+-                card_h = int(round(72 * ui_scale))
+-                card_gap = int(round(10 * ui_scale))
+-                total_w = len(buff_items) * card_w + (len(buff_items) - 1) * card_gap
++                # A compact, transparent row: names and thin bars only.
++                # Its small footprint keeps players visible when they move along the bottom edge.
++                ui_scale = max(0.90, min(1.20, VIEW_WIDTH / 1280.0))
++                item_w = int(round(130 * ui_scale))
++                item_h = int(round(34 * ui_scale))
++                item_gap = int(round(16 * ui_scale))
++                total_w = len(buff_items) * item_w + (len(buff_items) - 1) * item_gap
+                 start_x = (VIEW_WIDTH - total_w) // 2
+-                card_y = VIEW_HEIGHT - card_h - int(round(22 * ui_scale))
++                item_y = VIEW_HEIGHT - item_h - int(round(10 * ui_scale))
+                 label_font = pygame.font.Font(
+-                    chinese_font, max(13, int(round(16 * ui_scale)))
++                    chinese_font, max(12, int(round(14 * ui_scale)))
+                 )
+                 for buff_index, (kind, seconds_left) in enumerate(buff_items):
+                     color, label = POWERUP_VISUALS[kind]
+-                    card_x = start_x + buff_index * (card_w + card_gap)
+-                    icon = powerup_icons.get(kind)
++                    item_x = start_x + buff_index * (item_w + item_gap)
+                     ratio = max(0.0, min(1.0, seconds_left / BUFF_DURATION_SECONDS))
+-                    draw_powerup_buff_card(
++                    draw_powerup_buff_status(
+                         screen,
+-                        (card_x, card_y, card_w, card_h),
++                        (item_x, item_y, item_w, item_h),
+                         color,
+                         label,
+-                        icon,
+                         ratio,
+                         label_font,
+                         ui_scale,
+                     )
