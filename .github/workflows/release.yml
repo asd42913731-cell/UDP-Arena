@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to create or rebuild, e.g. v1.0.10"
+        description: "Release tag to create or rebuild, e.g. v1.0.12"
         required: true
         type: string
 
@@ -65,9 +65,16 @@ jobs:
           # Use the latest full client source, which includes the centered 3D buff HUD.
           $latestClient = Join-Path $PWD 'src\client.py'
           if (!(Test-Path $latestClient)) { throw "Missing latest client source: $latestClient" }
+          $clientText = Get-Content $latestClient -Raw
+          $clientBuildAnchor = 'CLIENT_BUILD = "dev"'
+          if (!$clientText.Contains($clientBuildAnchor)) {
+            throw 'Client build-version placeholder was not found.'
+          }
+          $clientText = $clientText.Replace($clientBuildAnchor, ('CLIENT_BUILD = "' + $env:RELEASE_TAG + '"'))
+          [System.IO.File]::WriteAllText($latestClient, $clientText, [System.Text.UTF8Encoding]::new($false))
           Copy-Item $latestClient (Join-Path $sourceDir 'client.py') -Force
 
-          # src/client.py is the fully composed, validated client. Do not re-apply diffs here.
+          # src/client.py is the fully composed, version-stamped client. Do not re-apply diffs here.
 
           foreach ($file in @('client.py','launcher.py','server.py')) {
             $path = Join-Path $sourceDir $file
@@ -87,6 +94,52 @@ jobs:
           }
           $serverText = $serverText.Replace('POWERUP_MIN_DISTANCE = 90.0', 'POWERUP_MIN_DISTANCE = 150.0')
           $serverText = $serverText.Replace('POWERUP_MAX_DISTANCE = 220.0', 'POWERUP_MAX_DISTANCE = 260.0')
+
+          # Spawn outside the minimum pickup distance of every active, living player.
+          $spawnPattern = '(?ms)^def spawn_powerup_position\(player\):\r?\n.*?(?=^def spawn_next_powerup\(now\):)'
+          $spawnReplacement = @'
+def spawn_powerup_position(player):
+    """Pick an area-uniform point 150–260 units from the selected player and at least 150 from every active player."""
+    margin = POWERUP_RADIUS + 2.0
+    active_players = [
+        other for other in players.values()
+        if other.get("in_game", True) and other.get("hp", 0) > 0
+    ]
+    for _ in range(500):
+        angle = random.uniform(0.0, math.tau)
+        distance = math.sqrt(random.uniform(
+            POWERUP_MIN_DISTANCE ** 2, POWERUP_MAX_DISTANCE ** 2
+        ))
+        x = player["x"] + math.cos(angle) * distance
+        y = player["y"] + math.sin(angle) * distance
+        if not (margin <= x <= WORLD_WIDTH - margin and margin <= y <= WORLD_HEIGHT - margin):
+            continue
+        if any(
+            math.hypot(other["x"] - x, other["y"] - y) < POWERUP_MIN_DISTANCE
+            for other in active_players
+        ):
+            continue
+        return x, y
+    return None
+
+'@
+          $spawnMatches = ([regex]::Matches($serverText, $spawnPattern)).Count
+          if ($spawnMatches -ne 1) {
+            throw "Expected one powerup spawn function to update, found $spawnMatches."
+          }
+          $serverText = [regex]::Replace($serverText, $spawnPattern, $spawnReplacement)
+
+          # Stamp the server version so the client can identify a stale process.
+          $portAnchor = 'SERVER_PORT = 5000'
+          if (([regex]::Matches($serverText, [regex]::Escape($portAnchor))).Count -ne 1) {
+            throw 'Server port anchor is missing or ambiguous.'
+          }
+          $serverText = $serverText.Replace($portAnchor, ($portAnchor + "`r`nSERVER_BUILD = `"" + $env:RELEASE_TAG + "`""))
+          $welcomeAnchor = '"type": "welcome", "id": pid, "name": p["name"],'
+          if (([regex]::Matches($serverText, [regex]::Escape($welcomeAnchor))).Count -ne 1) {
+            throw 'Server welcome version anchor is missing or ambiguous.'
+          }
+          $serverText = $serverText.Replace($welcomeAnchor, ($welcomeAnchor + ' "server_build": SERVER_BUILD,'))
           $oldBulletProjection = '"radius": b.get("radius", BULLET_RADIUS)} for b in bullets]'
           $newBulletProjection = '"radius": b.get("radius", BULLET_RADIUS), "owner": b.get("owner")} for b in bullets]'
           $projectionCount = ([regex]::Matches($serverText, [regex]::Escape($oldBulletProjection))).Count
@@ -121,12 +174,18 @@ jobs:
           $client = Get-Content 'client.py' -Raw
           $server = Get-Content 'server.py' -Raw
           $clientChecks = @(
-            'FPS_PRESETS = (30, 60, 90, 144, 200, 0)',
+            'FPS_PRESETS = (60, 90, 144, 0)',
+            'FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))',
+            ('CLIENT_BUILD = "' + $env:RELEASE_TAG + '"'),
             'clock.tick(fps_limit)',
-            'def save_fps_limit(value):',
+            'def valid_custom_fps(value):',
+            'game_dropdown_open == "fps"',
+            'pygame.K_RETURN',
+            'def is_local_bullet(bullet, player_id):',
+            'is_local_bullet(b, my_id)',
+            'server_build = str(packet.get("server_build") or "")',
             'def draw_powerup_buff_status(screen, rect, color, label, icon, progress',
-            'screen.blit(icon_display, (icon_x, icon_y))',
-            'RED if b.get("owner") == my_id else YELLOW'
+            'screen.blit(icon_display, (icon_x, icon_y))'
           )
           foreach ($check in $clientChecks) {
             if (!$client.Contains($check)) { throw "Client feature check failed: $check" }
@@ -137,18 +196,89 @@ jobs:
           $serverChecks = @(
             'POWERUP_MIN_DISTANCE = 150.0',
             'POWERUP_MAX_DISTANCE = 260.0',
-            '"owner": b.get("owner")'
+            'SERVER_BUILD = "' + $env:RELEASE_TAG + '"',
+            '"server_build": SERVER_BUILD',
+            '"owner": b.get("owner")',
+            'active_players = [',
+            'math.hypot(other["x"] - x, other["y"] - y) < POWERUP_MIN_DISTANCE',
+            '<= PLAYER_RADIUS + POWERUP_RADIUS'
           )
           foreach ($check in $serverChecks) {
             if (!$server.Contains($check)) { throw "Server feature check failed: $check" }
           }
-          Write-Host 'FPS selector, buff icons, per-viewer bullet colors, and wider powerup spawn annulus verified.'
+          Write-Host 'FPS dropdown, local bullet owner metadata, server version, and all-player powerup spacing verified.'
 
       - name: Validate Python source syntax
         run: python -m py_compile client.py launcher.py server.py
 
       - name: Install build dependencies
         run: python -m pip install --upgrade pip pygame==2.6.1 pyinstaller
+
+      - name: Run FPS, bullet-owner, and powerup-distance runtime tests
+        shell: pwsh
+        run: |
+          $validation = @'
+          import math
+          import random
+          import client
+          import server
+
+          assert client.FPS_PRESETS == (60, 90, 144, 0)
+          assert [label for label, _ in client.FPS_DROPDOWN_OPTIONS] == [
+              "60 FPS", "90 FPS", "144 FPS", "無限制", "自訂"
+          ]
+          assert client.valid_custom_fps("15") == 15
+          assert client.valid_custom_fps("1000") == 1000
+          assert client.valid_custom_fps("14") is None
+          assert client.valid_custom_fps("1001") is None
+          assert client.is_local_bullet({"owner": "same-id"}, "same-id")
+          assert client.is_local_bullet({"owner": 123}, "123")
+          assert not client.is_local_bullet({"owner": "other-id"}, "same-id")
+          assert not client.is_local_bullet({}, "same-id")
+          assert client.CLIENT_BUILD == server.SERVER_BUILD
+
+          assert server.POWERUP_MIN_DISTANCE == 150.0
+          assert server.POWERUP_MAX_DISTANCE == 260.0
+          assert server.PLAYER_RADIUS + server.POWERUP_RADIUS == 44.0
+          random.seed(20261210)
+          server.players = {
+              "center": {"id": "center", "x": 1280.0, "y": 720.0, "hp": 100, "in_game": True},
+              "nearby": {"id": "nearby", "x": 1580.0, "y": 720.0, "hp": 100, "in_game": True},
+          }
+          for _ in range(250):
+              position = server.spawn_powerup_position(server.players["center"])
+              assert position is not None, "No valid spawn point found in a normal two-player layout."
+              x, y = position
+              center_distance = math.hypot(x - 1280.0, y - 720.0)
+              assert 150.0 <= center_distance <= 260.0, center_distance
+              for player in server.players.values():
+                  player_distance = math.hypot(x - player["x"], y - player["y"])
+                  assert player_distance >= 150.0, player_distance
+
+          # Verify the owner survives bullet creation and server snapshot serialization.
+          pid = "test-local-player"
+          server.room_state = "playing"
+          server.players = {
+              pid: {
+                  "id": pid, "x": 1280.0, "y": 720.0, "hp": 100,
+                  "in_game": True, "last_shot": 0.0, "invulnerable_until": 0.0,
+                  "kills": 0, "deaths": 0, "join_sequence": 1, "buffs": {},
+                  "input": {"up": False, "down": False, "left": False, "right": False,
+                            "shoot": True, "aim": 0.0},
+              }
+          }
+          server.bullets = []
+          server.powerups = []
+          server.powerup_spawn_bag = []
+          server.next_powerup_spawn_at = 999999.0
+          server.update_game(0.01, 1000.0)
+          assert server.bullets and server.bullets[0].get("owner") == pid
+          state = server.snapshot(1000.0)
+          assert state["bullets"] and state["bullets"][0].get("owner") == pid
+          print("Passed: FPS options/custom values, bullet ownership through snapshot, 150–260 spawn annulus, 150 minimum to every active player, unchanged pickup radius.")
+          '@
+          $validation | Set-Content -Encoding utf8 'validate_release.py'
+          python validate_release.py
 
       - name: Build game client and launcher
         shell: cmd
