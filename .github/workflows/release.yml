@@ -84,6 +84,31 @@ jobs:
             Pop-Location
           }
 
+          # Apply the bottom-centered progress-bar HUD and pseudo-3D pickup sprites.
+          $uiPatchArchive = Join-Path $PWD 'powerup-ui-v1.0.8.patch.gz'
+          if (!(Test-Path $uiPatchArchive)) { throw 'Missing powerup-ui-v1.0.8.patch.gz.' }
+          $uiPatchPath = Join-Path $PWD 'powerup-ui-v1.0.8.patch'
+          $uiInputStream = [System.IO.File]::OpenRead($uiPatchArchive)
+          $uiOutputStream = [System.IO.File]::Create($uiPatchPath)
+          $uiGzipStream = [System.IO.Compression.GzipStream]::new(
+            $uiInputStream,
+            [System.IO.Compression.CompressionMode]::Decompress
+          )
+          try {
+            $uiGzipStream.CopyTo($uiOutputStream)
+          } finally {
+            $uiGzipStream.Dispose()
+            $uiOutputStream.Dispose()
+            $uiInputStream.Dispose()
+          }
+          Push-Location (Join-Path $PWD 'current_source')
+          try {
+            git apply --ignore-space-change $uiPatchPath
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the powerup HUD and icon patch.' }
+          } finally {
+            Pop-Location
+          }
+
           foreach ($file in @('client.py','launcher.py','server.py')) {
             $path = Join-Path $sourceDir $file
             if (!(Test-Path $path)) { throw "Missing updated source file: $file" }
