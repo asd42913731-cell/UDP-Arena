@@ -90,6 +90,12 @@ jobs:
             Copy-Item $path (Join-Path $PWD $file) -Force
           }
 
+          $powerupAssetDir = Join-Path $sourceDir 'assets\powerups'
+          if (!(Test-Path $powerupAssetDir)) { throw 'Missing pseudo-3D powerup icon assets.' }
+          $targetPowerupAssetDir = Join-Path $PWD 'assets\powerups'
+          New-Item -ItemType Directory -Force -Path $targetPowerupAssetDir | Out-Null
+          Copy-Item (Join-Path $powerupAssetDir '*.png') $targetPowerupAssetDir -Force
+
           foreach ($file in @('ruins_background.png','installer.iss')) {
             $path = Join-Path $assetDir $file
             if (!(Test-Path $path)) { throw "Missing retained game asset: $file" }
@@ -107,7 +113,7 @@ jobs:
       - name: Build game client and launcher
         shell: cmd
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name ArenaClient --add-data "ruins_background.png;." client.py
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name ArenaClient --add-data "ruins_background.png;." --add-data "assets\powerups;assets\powerups" client.py
           if errorlevel 1 exit /b 1
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name "UDP Arena" launcher.py
           if errorlevel 1 exit /b 1
