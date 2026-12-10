@@ -122,5 +122,5 @@
 +                                             (fill_rect.x + 2, fill_rect.y),
 +                                             (fill_rect.right - 2, fill_rect.y), 1)
              # Connection status and focus hints are intentionally omitted from the HUD.
-
+ 
             # Top-right leaderboard, ordered by kills (then fewer deaths).
