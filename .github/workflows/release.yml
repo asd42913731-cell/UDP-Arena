@@ -65,7 +65,10 @@ jobs:
           $patchPath = Join-Path $PWD 'powerups-v1.0.8.patch'
           $inputStream = [System.IO.File]::OpenRead($patchArchive)
           $outputStream = [System.IO.File]::Create($patchPath)
-          $gzipStream = New-Object System.IO.Compression.GzipStream($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          $gzipStream = [System.IO.Compression.GzipStream]::new(
+            $inputStream,
+            [System.IO.Compression.CompressionMode]::Decompress
+          )
           try {
             $gzipStream.CopyTo($outputStream)
           } finally {
@@ -73,8 +76,13 @@ jobs:
             $outputStream.Dispose()
             $inputStream.Dispose()
           }
-          git apply --ignore-space-change $patchPath
-          if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.8 powerup source patch.' }
+          Push-Location (Join-Path $PWD 'current_source')
+          try {
+            git apply --ignore-space-change $patchPath
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to apply the v1.0.8 powerup source patch.' }
+          } finally {
+            Pop-Location
+          }
 
           foreach ($file in @('client.py','launcher.py','server.py')) {
             $path = Join-Path $sourceDir $file
