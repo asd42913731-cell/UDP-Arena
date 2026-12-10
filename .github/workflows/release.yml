@@ -86,7 +86,7 @@ jobs:
           }
 
           # The sprites are separate transparent PNG assets, not generated circles.
-          $powerupSourceDir = Join-Path $PWD 'build\assets\powerups'
+          $powerupSourceDir = Join-Path $PWD 'src\assets\powerups'
           $powerupTargetDir = Join-Path $PWD 'assets\powerups'
           $requiredPowerupIcons = @(
             'bullet_speed.png',
