@@ -47,7 +47,7 @@ Repository 根目錄只保留主要入口，建置素材集中在資料夾內：
 - `src/client.py`：目前正式 Client 原始碼，包含最新道具 HUD。
 - `build/source/UDP-Arena-MultiServer-Source-v1.0.8.zip`：保留的 Server、Launcher 與測試基礎原始碼。
 - `build/assets/UDP-Arena-Retained-Assets.zip`：保留的原始美術與安裝設定，提供未修改的 `ruins_background.png` 及 `installer.iss`。
-- `build/assets/powerups/`：六張透明背景、3D 風格道具 PNG（子彈、反彈、傷害、移動等）；建置時會一併打包進 Client。
+- `src/assets/powerups/`：六張透明背景、3D 風格道具 PNG（子彈、反彈、傷害、移動等）；建置時會一併打包進 Client。
 - `build/patches/UDP-Arena-Powerups-Patch-v1.0.8.patch.gz`：套用至基礎原始碼的相容性修補。
 - `build/patches/UDP-Arena-Buff-HUD-Compact-v1.0.9.patch`：底部名稱／進度條 HUD 與場上道具繪製更新。
 
