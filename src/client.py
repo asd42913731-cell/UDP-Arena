@@ -82,8 +82,8 @@ else:
 
 VIEW_WIDTH, VIEW_HEIGHT = 1280, 720
 FPS = 60
-FPS_PRESETS = (30, 60, 90, 144, 200, 0)  # 0 means unlimited.
-FPS_DROPDOWN_OPTIONS = (("30 FPS", 30), ("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("200 FPS", 200), ("無限制", 0), ("自訂", None))
+FPS_PRESETS = (60, 90, 144, 0)  # 0 means unlimited.
+FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))
 CLIENT_BUILD = "dev"
 BG = (20, 24, 34)
 GRID = (34, 41, 55)
@@ -879,13 +879,13 @@ def main():
             last_join = now
 
         # Settings menu controls (centered in the game window).
-        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 340, 680, 680)
+        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 235, 680, 490)
         mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 124, 245, 48)
         resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 44, 245, 48)
         fps_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 36, 245, 48)
-        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 240, 380, 42)
-        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 290, 220, 44)
-        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 290, 220, 44)
+        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 112, 380, 42)
+        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 169, 220, 44)
+        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 169, 220, 44)
         game_mode_options = [pygame.Rect(mode_button.x, mode_button.bottom + 3 + i * 38, mode_button.width, 36) for i in range(len(DISPLAY_MODES))]
         game_resolution_options = [pygame.Rect(resolution_button.x, resolution_button.bottom + 3 + i * 34, resolution_button.width, 32) for i in range(len(available_resolutions(display_mode)))]
         game_fps_options = [pygame.Rect(fps_button.x, fps_button.bottom + 3 + i * 34, fps_button.width, 32) for i in range(len(FPS_DROPDOWN_OPTIONS))]
@@ -1882,13 +1882,13 @@ def main():
                 fps_text = font.render(fps_value, True, WHITE)
                 screen.blit(fps_text, fps_text.get_rect(center=fps_button.center))
 
+            fps_hint = None
             if fps_custom_error:
                 fps_hint = small.render(fps_custom_error, True, (255, 125, 125))
             elif fps_custom_editing:
                 fps_hint = small.render("輸入 15–1000，按 Enter 套用，Esc 取消", True, MUTED)
-            else:
-                fps_hint = small.render("選擇 60、90、144、無限制或自訂", True, MUTED)
-            screen.blit(fps_hint, fps_hint.get_rect(center=(VIEW_WIDTH // 2, fps_button.bottom + 16)))
+            if fps_hint is not None:
+                screen.blit(fps_hint, fps_hint.get_rect(center=(VIEW_WIDTH // 2, fps_button.bottom + 16)))
             resume_color = (65, 125, 185) if resume_button.collidepoint(mouse_pos) else (48, 95, 145)
             change_color = (75, 115, 155) if change_server_button.collidepoint(mouse_pos) else (53, 83, 116)
             quit_color = (175, 65, 75) if quit_button.collidepoint(mouse_pos) else (135, 50, 60)
