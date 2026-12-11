@@ -249,6 +249,13 @@ def pace_frame(fps_limit, next_deadline, spin_margin=0.0008):
     return now, now + period
 
 
+def fps_from_sample(frame_count, elapsed_seconds):
+    """Measure completed-frame intervals; avoids one-frame boundary overcounting."""
+    if frame_count <= 1 or elapsed_seconds <= 0:
+        return 0
+    return int((int(frame_count) - 1) / float(elapsed_seconds))
+
+
 def unsaved_settings_dialog_rects(view_width, view_height):
     """Compact two-button confirmation for leaving settings with unapplied edits."""
     center_x, center_y = view_width // 2, view_height // 2
@@ -1020,9 +1027,12 @@ def main():
 
     def request_settings_exit(action):
         nonlocal unsaved_prompt_open, pending_settings_exit_action
+        nonlocal key_capture_target, key_capture_ignore_mouse_up
         if settings_open and settings_have_unsaved_changes():
             pending_settings_exit_action = action
             unsaved_prompt_open = True
+            key_capture_target = None
+            key_capture_ignore_mouse_up = False
             game_dropdown_open = None
             return
         cancel_settings_edit()
@@ -1630,6 +1640,7 @@ def main():
 
     next_frame_deadline = 0.0
     fps_sample_started = time.perf_counter()
+    fps_sample_first_frame_at = None
     fps_sample_frames = 0
     while running:
         frame_started_at, next_frame_deadline = pace_frame(
@@ -1728,7 +1739,7 @@ def main():
                     perform_settings_exit("quit")
             elif getattr(pygame, "WINDOWDISPLAYCHANGED", None) is not None and event.type == pygame.WINDOWDISPLAYCHANGED:
                 refresh_display_resolutions(getattr(event, "display_index", None))
-            elif (event.type == pygame.MOUSEWHEEL and settings_open
+            elif (event.type == pygame.MOUSEWHEEL and settings_open and not unsaved_prompt_open
                   and not key_controls_open and game_dropdown_open == "resolution"
                   and resolution_dropdown_rect.collidepoint(pygame.mouse.get_pos())):
                 max_scroll = max(0, len(display_resolutions[pending_display_mode]) - 5)
@@ -1746,7 +1757,8 @@ def main():
                         key_capture_target = None
                         settings_error = ""
             elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 3
-                  and key_controls_open and key_capture_target is None):
+                  and key_controls_open and not unsaved_prompt_open
+                  and key_capture_target is None):
                 _, key_slots, _ = key_binding_dialog_rects(VIEW_WIDTH, VIEW_HEIGHT)
                 clicked_slot = next(
                     (slot_key for slot_key, rect in key_slots.items()
@@ -1786,7 +1798,7 @@ def main():
                 else:
                     begin_settings_edit()
                     context_target_id = None
-            elif event.type == pygame.TEXTINPUT and fps_custom_editing and settings_open:
+            elif event.type == pygame.TEXTINPUT and fps_custom_editing and settings_open and not unsaved_prompt_open:
                 digits = "".join(ch for ch in event.text if ch.isdigit())
                 if digits:
                     candidate = (
@@ -1799,7 +1811,7 @@ def main():
                         fps_custom_caret_index += len(digits)
                         fps_custom_error = ""
                         settings_error = ""
-            elif event.type == pygame.KEYDOWN and fps_custom_editing and settings_open:
+            elif event.type == pygame.KEYDOWN and fps_custom_editing and settings_open and not unsaved_prompt_open:
                 if event.key == pygame.K_BACKSPACE and fps_custom_caret_index > 0:
                     fps_custom_buffer = (
                         fps_custom_buffer[:fps_custom_caret_index - 1]
@@ -2996,12 +3008,21 @@ def main():
             )
 
         pygame.display.flip()
-        fps_sample_frames += 1
         fps_sample_now = time.perf_counter()
+        if fps_sample_frames == 0:
+            fps_sample_first_frame_at = fps_sample_now
+        fps_sample_frames += 1
         fps_sample_elapsed = fps_sample_now - fps_sample_started
         if fps_sample_elapsed >= 0.5:
-            fps_display_value = int(fps_sample_frames / max(0.001, fps_sample_elapsed))
+            fps_interval_elapsed = (
+                fps_sample_now - fps_sample_first_frame_at
+                if fps_sample_first_frame_at is not None else 0.0
+            )
+            fps_display_value = fps_from_sample(
+                fps_sample_frames, fps_interval_elapsed
+            )
             fps_sample_frames = 0
+            fps_sample_first_frame_at = None
             fps_sample_started = fps_sample_now
 
     try:
