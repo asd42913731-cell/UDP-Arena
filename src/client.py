@@ -1026,7 +1026,7 @@ def main():
             perform_settings_exit(action)
 
     def request_settings_exit(action):
-        nonlocal unsaved_prompt_open, pending_settings_exit_action
+        nonlocal unsaved_prompt_open, pending_settings_exit_action, game_dropdown_open
         nonlocal key_capture_target, key_capture_ignore_mouse_up
         if settings_open and settings_have_unsaved_changes():
             pending_settings_exit_action = action
@@ -1646,6 +1646,21 @@ def main():
         frame_started_at, next_frame_deadline = pace_frame(
             fps_limit, next_frame_deadline
         )
+        if fps_sample_frames == 0:
+            fps_sample_first_frame_at = frame_started_at
+        fps_sample_frames += 1
+        fps_sample_elapsed = frame_started_at - fps_sample_started
+        if fps_sample_elapsed >= 0.5:
+            fps_interval_elapsed = (
+                frame_started_at - fps_sample_first_frame_at
+                if fps_sample_first_frame_at is not None else 0.0
+            )
+            fps_display_value = fps_from_sample(
+                fps_sample_frames, fps_interval_elapsed
+            )
+            fps_sample_frames = 0
+            fps_sample_first_frame_at = None
+            fps_sample_started = frame_started_at
         now = time.monotonic()
         update_display_preview_timeout()
         room_own_snapshot = next((q for q in players if q.get("id") == my_id), None)
@@ -3008,22 +3023,6 @@ def main():
             )
 
         pygame.display.flip()
-        fps_sample_now = time.perf_counter()
-        if fps_sample_frames == 0:
-            fps_sample_first_frame_at = fps_sample_now
-        fps_sample_frames += 1
-        fps_sample_elapsed = fps_sample_now - fps_sample_started
-        if fps_sample_elapsed >= 0.5:
-            fps_interval_elapsed = (
-                fps_sample_now - fps_sample_first_frame_at
-                if fps_sample_first_frame_at is not None else 0.0
-            )
-            fps_display_value = fps_from_sample(
-                fps_sample_frames, fps_interval_elapsed
-            )
-            fps_sample_frames = 0
-            fps_sample_first_frame_at = None
-            fps_sample_started = fps_sample_now
 
     try:
         send(net, server, {"type": "leave", "id": my_id})
