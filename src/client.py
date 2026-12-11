@@ -84,6 +84,123 @@ VIEW_WIDTH, VIEW_HEIGHT = 1280, 720
 FPS = 60
 FPS_PRESETS = (60, 90, 144, 0)  # 0 means unlimited.
 FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))
+
+KEY_ACTIONS = ("shoot", "up", "down", "left", "right")
+KEY_ACTION_LABELS = {
+    "shoot": "射擊",
+    "up": "往前",
+    "down": "往後",
+    "left": "往左",
+    "right": "往右",
+}
+DEFAULT_KEY_BINDINGS = {
+    "shoot": ["mouse:1", None],
+    "up": ["key:w", "key:up"],
+    "down": ["key:s", "key:down"],
+    "left": ["key:a", "key:left"],
+    "right": ["key:d", "key:right"],
+}
+KEY_NAME_TO_VK = {
+    "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
+    "space": 0x20, "tab": 0x09, "return": 0x0D, "escape": 0x1B,
+    "backspace": 0x08, "left shift": 0xA0, "right shift": 0xA1,
+    "left ctrl": 0xA2, "right ctrl": 0xA3, "left alt": 0xA4, "right alt": 0xA5,
+}
+
+
+def normalize_key_bindings(raw):
+    """Return a complete, validated copy of the player's two-slot controls."""
+    result = {action: list(values) for action, values in DEFAULT_KEY_BINDINGS.items()}
+    if not isinstance(raw, dict):
+        return result
+    for action in KEY_ACTIONS:
+        values = raw.get(action)
+        if not isinstance(values, (list, tuple)):
+            continue
+        for index in range(min(2, len(values))):
+            value = values[index]
+            if not isinstance(value, str):
+                result[action][index] = None
+                continue
+            value = value.strip().lower()
+            if value.startswith("key:") and value[4:].strip():
+                result[action][index] = "key:" + value[4:].strip()
+            elif value.startswith("mouse:") and value[6:] in ("1", "2", "3"):
+                result[action][index] = value
+            else:
+                result[action][index] = None
+    return result
+
+
+def keybinding_conflicts(bindings):
+    """Return every (action, slot) involved in a duplicated keyboard or mouse input."""
+    seen = {}
+    conflicts = set()
+    normalized = normalize_key_bindings(bindings)
+    for action in KEY_ACTIONS:
+        for slot, binding in enumerate(normalized[action]):
+            if not binding:
+                continue
+            if binding in seen:
+                conflicts.add(seen[binding])
+                conflicts.add((action, slot))
+            else:
+                seen[binding] = (action, slot)
+    return conflicts
+
+
+def key_binding_label(binding):
+    if not binding:
+        return "未設定"
+    if binding.startswith("mouse:"):
+        return {"mouse:1": "滑鼠左鍵", "mouse:2": "滑鼠中鍵", "mouse:3": "滑鼠右鍵"}.get(binding, "未設定")
+    if binding.startswith("key:"):
+        name = binding[4:]
+        labels = {"up": "↑", "down": "↓", "left": "←", "right": "→",
+                  "space": "Space", "left shift": "左 Shift", "right shift": "右 Shift",
+                  "left ctrl": "左 Ctrl", "right ctrl": "右 Ctrl"}
+        return labels.get(name, name.upper())
+    return "未設定"
+
+
+def key_binding_pressed(binding, key_state, mouse_buttons):
+    """Check one saved keyboard or mouse binding, including physical Windows key state."""
+    if not binding:
+        return False
+    if binding.startswith("mouse:"):
+        try:
+            button = int(binding[6:])
+            return 1 <= button <= len(mouse_buttons) and bool(mouse_buttons[button - 1])
+        except (ValueError, TypeError):
+            return False
+    if not binding.startswith("key:"):
+        return False
+    name = binding[4:]
+    if sys.platform == "win32":
+        vk = KEY_NAME_TO_VK.get(name)
+        if vk is None and len(name) == 1 and name.isalnum():
+            vk = ord(name.upper())
+        if vk is not None and physical_key_down(vk):
+            return True
+    try:
+        key_code = pygame.key.key_code(name)
+        return 0 <= key_code < len(key_state) and bool(key_state[key_code])
+    except (ValueError, IndexError, TypeError):
+        return False
+
+
+def key_binding_dialog_rects(view_width, view_height):
+    panel = pygame.Rect(view_width // 2 - 320, view_height // 2 - 240, 640, 480)
+    slots = {}
+    row_top = panel.y + 112
+    for index, action in enumerate(KEY_ACTIONS):
+        y = row_top + index * 48
+        slots[(action, 0)] = pygame.Rect(panel.x + 205, y, 160, 36)
+        slots[(action, 1)] = pygame.Rect(panel.x + 385, y, 160, 36)
+    back_button = pygame.Rect(view_width // 2 - 78, panel.bottom - 54, 156, 36)
+    return panel, slots, back_button
+
+
 CLIENT_BUILD = "dev"
 BG = (20, 24, 34)
 GRID = (34, 41, 55)
@@ -281,28 +398,75 @@ def draw_display_preview_dialog(
 
 
 def fps_settings_path():
-    """Keep the local render-FPS preference separate from shared server data."""
+    """Store this computer's local display, FPS, and key preferences."""
     base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     return os.path.join(base, "UDP Arena", "client_settings.json")
 
 
-def load_fps_limit():
+def load_client_settings():
+    defaults = {
+        "display_mode": "視窗化",
+        "resolution": list(DEFAULT_WINDOW_RESOLUTION),
+        "fps_limit": FPS,
+        "key_bindings": normalize_key_bindings(DEFAULT_KEY_BINDINGS),
+    }
     try:
         with open(fps_settings_path(), "r", encoding="utf-8") as handle:
-            value = int(json.load(handle).get("fps_limit", FPS))
-        return 0 if value == 0 else max(15, min(1000, value))
+            saved = json.load(handle)
+        if not isinstance(saved, dict):
+            return defaults
+        mode = saved.get("display_mode")
+        if mode in DISPLAY_MODES:
+            defaults["display_mode"] = mode
+        size = saved.get("resolution")
+        if isinstance(size, (list, tuple)) and len(size) == 2:
+            try:
+                width, height = int(size[0]), int(size[1])
+                if width > 0 and height > 0:
+                    defaults["resolution"] = [width, height]
+            except (TypeError, ValueError):
+                pass
+        try:
+            value = int(saved.get("fps_limit", FPS))
+            defaults["fps_limit"] = 0 if value == 0 else max(15, min(1000, value))
+        except (TypeError, ValueError):
+            pass
+        defaults["key_bindings"] = normalize_key_bindings(saved.get("key_bindings"))
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
-        return FPS
+        pass
+    return defaults
 
 
-def save_fps_limit(value):
+def save_client_settings(display_mode, resolution, fps_limit, key_bindings):
     try:
         path = fps_settings_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"fps_limit": int(value)}, handle)
-    except OSError as exc:
-        print(f"無法保存 FPS 設定：{exc}")
+        payload = {
+            "display_mode": str(display_mode),
+            "resolution": [int(resolution[0]), int(resolution[1])],
+            "fps_limit": int(fps_limit),
+            "key_bindings": normalize_key_bindings(key_bindings),
+        }
+        temp_path = path + ".tmp"
+        with open(temp_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+        os.replace(temp_path, path)
+        return True
+    except (OSError, TypeError, ValueError) as exc:
+        print(f"無法保存遊戲設定：{exc}")
+        return False
+
+
+def load_fps_limit():
+    return load_client_settings()["fps_limit"]
+
+
+def save_fps_limit(value):
+    current = load_client_settings()
+    save_client_settings(
+        current["display_mode"], current["resolution"], value,
+        current["key_bindings"]
+    )
 
 
 def valid_custom_fps(value):
