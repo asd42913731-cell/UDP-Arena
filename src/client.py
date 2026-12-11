@@ -201,6 +201,22 @@ def key_binding_dialog_rects(view_width, view_height):
     return panel, slots, back_button
 
 
+def resolution_dropdown_layout(anchor_button, view_height, option_count, scroll_index):
+    """Return a five-row maximum dropdown viewport that stays within the window."""
+    visible_count = min(5, max(0, int(option_count)))
+    menu_height = visible_count * 34 + max(0, visible_count - 1) * 3
+    menu_y = anchor_button.bottom + 3
+    if menu_y + menu_height > view_height - 8:
+        menu_y = max(8, anchor_button.top - menu_height - 3)
+    scroll_index = max(0, min(int(scroll_index), max(0, int(option_count) - 5)))
+    dropdown = pygame.Rect(anchor_button.x, menu_y, anchor_button.width, menu_height)
+    rows = [
+        pygame.Rect(anchor_button.x, menu_y + index * 37, anchor_button.width, 34)
+        for index in range(visible_count)
+    ]
+    return dropdown, rows, scroll_index
+
+
 CLIENT_BUILD = "dev"
 BG = (20, 24, 34)
 GRID = (34, 41, 55)
@@ -897,8 +913,9 @@ def main():
         key_controls_open = False
         key_capture_target = None
         settings_error = ""
-        resolution_scroll_index = display_resolutions[pending_display_mode].index(
-            pending_resolution
+        selected_index = display_resolutions[pending_display_mode].index(pending_resolution)
+        resolution_scroll_index = max(
+            0, min(selected_index, max(0, len(display_resolutions[pending_display_mode]) - 5))
         )
         game_dropdown_open = None
         settings_open = True
@@ -936,8 +953,14 @@ def main():
 
         fps_limit = int(pending_fps_limit)
         key_bindings = normalize_key_bindings(pending_key_bindings)
+        # Do not persist the previewed display mode until the user accepts it.
+        persist_mode = display_mode
+        persist_resolution = selected_resolution
+        if display_preview_pending and display_preview_original is not None:
+            persist_mode = display_preview_original[0]
+            persist_resolution = display_preview_original[1]
         saved = save_client_settings(
-            display_mode, selected_resolution, fps_limit, key_bindings
+            persist_mode, persist_resolution, fps_limit, key_bindings
         )
         settings_open = False
         key_controls_open = False
@@ -949,7 +972,7 @@ def main():
 
     def refresh_display_resolutions(new_display_index=None):
         nonlocal display_index, display_resolutions, selected_resolution
-        nonlocal resolution_index, screen
+        nonlocal resolution_index, screen, pending_resolution, resolution_scroll_index
         if display_preview_pending:
             restore_display_mode_preview()
         try:
@@ -979,6 +1002,16 @@ def main():
                 sync_display_window_handles()
             except (pygame.error, OSError, TypeError, ValueError) as exc:
                 print(f"切換螢幕後無法套用解析度：{exc}")
+        if settings_open:
+            staged_options = display_resolutions[pending_display_mode]
+            if pending_resolution not in staged_options:
+                pending_resolution = best_matching_resolution(
+                    staged_options, pending_resolution
+                )
+            staged_index = staged_options.index(pending_resolution)
+            resolution_scroll_index = max(
+                0, min(staged_index, max(0, len(staged_options) - 5))
+            )
 
     # Name-entry screen with caret and Windows IME composition support.
     name_input = args.name[:16]
@@ -1446,8 +1479,6 @@ def main():
         fps_sample_elapsed = fps_sample_now - fps_sample_started
         if fps_sample_elapsed >= 0.5:
             fps_display_value = int(fps_sample_frames / max(0.001, fps_sample_elapsed))
-            if fps_limit > 0:
-                fps_display_value = min(fps_display_value, fps_limit)
             fps_sample_frames = 0
             fps_sample_started = fps_sample_now
         update_display_preview_timeout()
@@ -1486,24 +1517,12 @@ def main():
         resolution_scroll_index = max(
             0, min(resolution_scroll_index, max(0, len(pending_resolutions) - 5))
         )
-        visible_resolution_count = min(5, len(pending_resolutions))
-        resolution_menu_height = (
-            visible_resolution_count * 34 + max(0, visible_resolution_count - 1) * 3
-        )
-        resolution_menu_y = resolution_button.bottom + 3
-        if resolution_menu_y + resolution_menu_height > VIEW_HEIGHT - 8:
-            resolution_menu_y = max(8, resolution_button.top - resolution_menu_height - 3)
-        resolution_dropdown_rect = pygame.Rect(
-            resolution_button.x, resolution_menu_y,
-            resolution_button.width, resolution_menu_height
-        )
-        game_resolution_options = [
-            pygame.Rect(
-                resolution_button.x, resolution_menu_y + i * 37,
-                resolution_button.width, 34
+        resolution_dropdown_rect, game_resolution_options, resolution_scroll_index = (
+            resolution_dropdown_layout(
+                resolution_button, VIEW_HEIGHT, len(pending_resolutions),
+                resolution_scroll_index
             )
-            for i in range(visible_resolution_count)
-        ]
+        )
         game_fps_options = [
             pygame.Rect(fps_button.x, fps_button.bottom + 3 + i * 34,
                         fps_button.width, 32)
