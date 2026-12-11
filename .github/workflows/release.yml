@@ -190,6 +190,13 @@ jobs:
             'FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))',
             ('CLIENT_BUILD = "' + $env:RELEASE_TAG + '"'),
             'clock.tick(fps_limit)',
+            'clock.get_fps()',
+            'DISPLAY_PREVIEW_SECONDS = 10',
+            'def aspect_ratio_label(size):',
+            'def available_resolutions(mode, display_index=None):',
+            'def display_preview_dialog_rects(view_width, view_height):',
+            'def draw_display_preview_dialog(',
+            'begin_display_mode_preview(target_mode)',
             'def valid_custom_fps(value):',
             'game_dropdown_open == "fps"',
             'pygame.K_RETURN',
@@ -229,7 +236,7 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install --upgrade pip pygame==2.6.1 pyinstaller
 
-      - name: Run FPS, bullet-owner, bullet-damage, and powerup-distance runtime tests
+      - name: Run display, FPS, bullet-owner, bullet-damage, and powerup-distance runtime tests
         shell: pwsh
         run: |
           $validation = @'
@@ -242,6 +249,15 @@ jobs:
           assert [label for label, _ in client.FPS_DROPDOWN_OPTIONS] == [
               "60 FPS", "90 FPS", "144 FPS", "無限制", "自訂"
           ]
+          assert client.DISPLAY_PREVIEW_SECONDS == 10
+          assert client.aspect_ratio_label((1920, 1080)) == "16:9"
+          assert client.aspect_ratio_label((1920, 1200)) == "16:10"
+          assert client.aspect_ratio_label((1280, 1024)) == "5:4"
+          assert client.aspect_ratio_label((1080, 1350)) == "4:5"
+          preview_panel, keep_button, restore_button = client.display_preview_dialog_rects(1280, 720)
+          assert preview_panel.size == (380, 180)
+          assert keep_button.size == (140, 36)
+          assert restore_button.size == (140, 36)
           assert client.valid_custom_fps("15") == 15
           assert client.valid_custom_fps("1000") == 1000
           assert client.valid_custom_fps("14") is None

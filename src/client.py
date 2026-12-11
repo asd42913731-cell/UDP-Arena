@@ -121,14 +121,149 @@ POWERUP_ICON_CELLS = {
 BUFF_DURATION_SECONDS = 10.0
 
 DISPLAY_MODES = ["視窗化", "全螢幕"]
-WINDOW_RESOLUTIONS = [(1280, 720), (1600, 900)]
-FULLSCREEN_RESOLUTIONS = [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440)]
+DEFAULT_WINDOW_RESOLUTION = (1280, 720)
+DISPLAY_PREVIEW_SECONDS = 10
+STANDARD_DISPLAY_RESOLUTIONS = (
+    (640, 480), (800, 600), (1024, 768), (1280, 720), (1280, 800),
+    (1280, 1024), (1366, 768), (1440, 900), (1600, 900), (1680, 1050),
+    (1920, 1080), (1920, 1200), (1920, 1440), (2560, 1080),
+    (2560, 1440), (2560, 1600), (3440, 1440), (3840, 2160),
+)
 
 
-def available_resolutions(mode):
-    if mode == "視窗化":
-        return WINDOW_RESOLUTIONS
-    return FULLSCREEN_RESOLUTIONS
+def current_display_index():
+    """Return the display currently containing the Pygame window, falling back to display 0."""
+    try:
+        from pygame._sdl2.video import Window
+        return max(0, int(Window.from_display_module().display_index))
+    except Exception:
+        return 0
+
+
+def aspect_ratio_label(size):
+    """Return a reduced width:height display ratio such as 16:9 or 5:4."""
+    width, height = (int(size[0]), int(size[1]))
+    if width <= 0 or height <= 0:
+        return "?"
+    divisor = math.gcd(width, height)
+    return f"{width // divisor}:{height // divisor}"
+
+
+def resolution_label(size):
+    width, height = int(size[0]), int(size[1])
+    return f"{width} × {height} ({aspect_ratio_label((width, height))})"
+
+
+def available_resolutions(mode, display_index=None):
+    """Detect supported display modes; windowed choices are limited to sizes that fit the desktop."""
+    if display_index is None:
+        display_index = current_display_index()
+
+    try:
+        desktop_sizes = pygame.display.get_desktop_sizes()
+        desktop_size = desktop_sizes[display_index] if 0 <= display_index < len(desktop_sizes) else None
+    except Exception:
+        desktop_size = None
+
+    try:
+        modes = pygame.display.list_modes(0, pygame.FULLSCREEN, display_index)
+    except Exception:
+        modes = []
+
+    if modes == -1:
+        candidates = list(STANDARD_DISPLAY_RESOLUTIONS)
+        if desktop_size:
+            candidates.append(tuple(desktop_size))
+            candidates = [
+                size for size in candidates
+                if size[0] <= desktop_size[0] and size[1] <= desktop_size[1]
+            ]
+    elif modes:
+        candidates = [tuple(size) for size in modes]
+        if desktop_size:
+            candidates.append(tuple(desktop_size))
+    elif desktop_size:
+        candidates = [tuple(desktop_size)]
+    else:
+        candidates = [DEFAULT_WINDOW_RESOLUTION]
+
+    clean = {
+        (int(width), int(height))
+        for width, height in candidates
+        if int(width) > 0 and int(height) > 0
+    }
+    if mode == "視窗化" and desktop_size:
+        max_width = max(640, int(desktop_size[0]) - 32)
+        max_height = max(480, int(desktop_size[1]) - 80)
+        fitting = {
+            size for size in clean
+            if size[0] <= max_width and size[1] <= max_height
+        }
+        if fitting:
+            clean = fitting
+    if not clean:
+        clean = {tuple(desktop_size)} if desktop_size else {DEFAULT_WINDOW_RESOLUTION}
+    return sorted(clean, key=lambda size: (size[0] * size[1], size[0], size[1]), reverse=True)
+
+
+def best_matching_resolution(options, preferred):
+    if not options:
+        return DEFAULT_WINDOW_RESOLUTION
+    return min(
+        options,
+        key=lambda size: (
+            abs(size[0] - preferred[0]) + abs(size[1] - preferred[1]),
+            abs(size[0] * size[1] - preferred[0] * preferred[1]),
+        ),
+    )
+
+
+def display_preview_dialog_rects(view_width, view_height):
+    """Compact confirmation dialog and compact action buttons."""
+    center_x, center_y = view_width // 2, view_height // 2
+    panel = pygame.Rect(center_x - 190, center_y - 90, 380, 180)
+    keep_button = pygame.Rect(center_x - 156, panel.bottom - 50, 140, 36)
+    restore_button = pygame.Rect(center_x + 16, panel.bottom - 50, 140, 36)
+    return panel, keep_button, restore_button
+
+
+def draw_display_preview_dialog(
+    target_screen, view_width, view_height, mode, resolution,
+    seconds_left, font, small, mouse_pos
+):
+    """Draw a small 10-second keep-or-restore prompt over the display preview."""
+    overlay = pygame.Surface((view_width, view_height), pygame.SRCALPHA)
+    overlay.fill((0, 0, 0, 115))
+    target_screen.blit(overlay, (0, 0))
+
+    panel, keep_button, restore_button = display_preview_dialog_rects(view_width, view_height)
+    pygame.draw.rect(target_screen, (25, 31, 44), panel, border_radius=12)
+    pygame.draw.rect(target_screen, (105, 130, 165), panel, 1, border_radius=12)
+
+    title = font.render("確認顯示設定", True, WHITE)
+    target_screen.blit(title, title.get_rect(center=(panel.centerx, panel.y + 28)))
+    detail = small.render(
+        f"預覽：{mode}　{resolution_label(resolution)}", True, WHITE
+    )
+    target_screen.blit(detail, detail.get_rect(center=(panel.centerx, panel.y + 66)))
+    countdown = small.render(f"{seconds_left} 秒後自動還原", True, MUTED)
+    target_screen.blit(countdown, countdown.get_rect(center=(panel.centerx, panel.y + 94)))
+
+    keep_hovered = keep_button.collidepoint(mouse_pos)
+    restore_hovered = restore_button.collidepoint(mouse_pos)
+    pygame.draw.rect(
+        target_screen, (48, 125, 88) if keep_hovered else (39, 103, 73),
+        keep_button, border_radius=7
+    )
+    pygame.draw.rect(
+        target_screen, (80, 96, 119) if restore_hovered else (58, 72, 92),
+        restore_button, border_radius=7
+    )
+    keep_text = small.render("保留變更", True, WHITE)
+    restore_text = small.render("還原設定", True, WHITE)
+    target_screen.blit(keep_text, keep_text.get_rect(center=keep_button.center))
+    target_screen.blit(restore_text, restore_text.get_rect(center=restore_button.center))
+    return keep_button, restore_button
 
 
 def fps_settings_path():
@@ -171,17 +306,13 @@ def is_local_bullet(bullet, player_id):
     return owner is not None and player_id is not None and str(owner) == str(player_id)
 
 
-def apply_display_settings(mode, resolution):
-    """Apply the selected display mode and keep the camera viewport in sync."""
+def apply_display_settings(mode, resolution, display_index=0):
+    """Apply a supported display mode on the selected monitor and sync the viewport."""
     global VIEW_WIDTH, VIEW_HEIGHT
-    if mode == "視窗化":
-        size = resolution
-        flags = 0
-    else:
-        size = resolution
-        flags = pygame.FULLSCREEN
-    VIEW_WIDTH, VIEW_HEIGHT = size
-    return pygame.display.set_mode(size, flags)
+    flags = 0 if mode == "視窗化" else pygame.FULLSCREEN
+    surface = pygame.display.set_mode(resolution, flags, display=display_index)
+    VIEW_WIDTH, VIEW_HEIGHT = surface.get_size()
+    return surface
 
 
 def send(sock, server, payload):
@@ -363,9 +494,15 @@ def main():
 
     pygame.init()
     display_mode = DISPLAY_MODES[0]
-    resolution_index = 0
-    selected_resolution = WINDOW_RESOLUTIONS[resolution_index]
-    screen = pygame.display.set_mode(selected_resolution)
+    display_index = 0
+    display_resolutions = {
+        mode: available_resolutions(mode, display_index) for mode in DISPLAY_MODES
+    }
+    selected_resolution = best_matching_resolution(
+        display_resolutions[display_mode], DEFAULT_WINDOW_RESOLUTION
+    )
+    resolution_index = display_resolutions[display_mode].index(selected_resolution)
+    screen = apply_display_settings(display_mode, selected_resolution, display_index)
     # Ruined industrial arena background (decorative only; no collision).
     background_path = bundled_asset_path("ruins_background.png")
     try:
@@ -379,6 +516,19 @@ def main():
         background_surface = None
     pygame.display.set_caption("UDP Arena Battle - 輸入玩家名稱")
     _window_handle = pygame.display.get_wm_info().get("window")
+    window_handle = _window_handle
+    display_index = current_display_index()
+    display_resolutions = {
+        mode: available_resolutions(mode, display_index) for mode in DISPLAY_MODES
+    }
+    if selected_resolution not in display_resolutions[display_mode]:
+        selected_resolution = best_matching_resolution(
+            display_resolutions[display_mode], DEFAULT_WINDOW_RESOLUTION
+        )
+        resolution_index = display_resolutions[display_mode].index(selected_resolution)
+        screen = apply_display_settings(display_mode, selected_resolution, display_index)
+        _window_handle = pygame.display.get_wm_info().get("window")
+        window_handle = _window_handle
     clock = pygame.time.Clock()
     fps_limit = load_fps_limit()
     fps_custom_buffer = ""
@@ -417,6 +567,125 @@ def main():
         name_font = pygame.font.Font(None, 32)
         print("警告：找不到 Windows 中文字型，中文可能無法正常顯示。")
 
+    display_preview_pending = False
+    display_preview_original = None
+    display_preview_deadline = 0.0
+
+    def sync_display_window_handles():
+        nonlocal _window_handle, window_handle
+        try:
+            handle = pygame.display.get_wm_info().get("window")
+        except pygame.error:
+            handle = None
+        _window_handle = handle
+        window_handle = handle
+
+    def begin_display_mode_preview(target_mode):
+        nonlocal display_mode, selected_resolution, resolution_index
+        nonlocal screen, display_preview_pending, display_preview_original
+        nonlocal display_preview_deadline
+        if display_preview_pending or target_mode == display_mode:
+            return False
+        if target_mode not in DISPLAY_MODES:
+            return False
+
+        previous_state = (display_mode, selected_resolution, display_index)
+        options = display_resolutions[target_mode]
+        target_resolution = (
+            selected_resolution
+            if selected_resolution in options
+            else best_matching_resolution(options, selected_resolution)
+        )
+        try:
+            new_screen = apply_display_settings(
+                target_mode, target_resolution, display_index
+            )
+        except (pygame.error, OSError, TypeError, ValueError) as exc:
+            print(f"顯示模式切換失敗，保留原設定：{exc}")
+            try:
+                screen = apply_display_settings(
+                    previous_state[0], previous_state[1], previous_state[2]
+                )
+                sync_display_window_handles()
+            except Exception as restore_exc:
+                print(f"恢復原顯示模式也失敗：{restore_exc}")
+            return False
+
+        display_mode = target_mode
+        selected_resolution = target_resolution
+        resolution_index = options.index(target_resolution)
+        screen = new_screen
+        display_preview_original = previous_state
+        display_preview_deadline = time.monotonic() + DISPLAY_PREVIEW_SECONDS
+        display_preview_pending = True
+        sync_display_window_handles()
+        return True
+
+    def keep_display_mode_preview():
+        nonlocal display_preview_pending, display_preview_original
+        display_preview_pending = False
+        display_preview_original = None
+
+    def restore_display_mode_preview():
+        nonlocal display_mode, selected_resolution, resolution_index, display_index
+        nonlocal display_resolutions, screen, display_preview_pending, display_preview_original
+        if not display_preview_pending or display_preview_original is None:
+            return
+
+        previous_mode, previous_resolution, previous_display = display_preview_original
+        try:
+            screen = apply_display_settings(
+                previous_mode, previous_resolution, previous_display
+            )
+            display_mode = previous_mode
+            selected_resolution = previous_resolution
+            display_index = previous_display
+        except Exception as exc:
+            print(f"無法恢復原顯示模式，改用安全視窗模式：{exc}")
+            display_index = current_display_index()
+            display_resolutions = {
+                mode: available_resolutions(mode, display_index) for mode in DISPLAY_MODES
+            }
+            display_mode = "視窗化"
+            selected_resolution = best_matching_resolution(
+                display_resolutions[display_mode], DEFAULT_WINDOW_RESOLUTION
+            )
+            screen = apply_display_settings(
+                display_mode, selected_resolution, display_index
+            )
+
+        resolution_options = display_resolutions[display_mode]
+        if selected_resolution not in resolution_options:
+            selected_resolution = best_matching_resolution(
+                resolution_options, DEFAULT_WINDOW_RESOLUTION
+            )
+        resolution_index = resolution_options.index(selected_resolution)
+        display_preview_pending = False
+        display_preview_original = None
+        sync_display_window_handles()
+
+    def update_display_preview_timeout():
+        if display_preview_pending and time.monotonic() >= display_preview_deadline:
+            restore_display_mode_preview()
+
+    def apply_resolution_immediately(target_resolution):
+        nonlocal selected_resolution, resolution_index, screen
+        if display_preview_pending:
+            return False
+        try:
+            new_screen = apply_display_settings(
+                display_mode, target_resolution, display_index
+            )
+        except (pygame.error, OSError, TypeError, ValueError) as exc:
+            print(f"解析度切換失敗，保留原設定：{exc}")
+            return False
+        selected_resolution = target_resolution
+        options = display_resolutions[display_mode]
+        resolution_index = options.index(target_resolution)
+        screen = new_screen
+        sync_display_window_handles()
+        return True
+
     # Name-entry screen with caret and Windows IME composition support.
     name_input = args.name[:16]
     caret_index = len(name_input)
@@ -443,6 +712,7 @@ def main():
 
     while entering_name:
         clock.tick(120)
+        update_display_preview_timeout()
         # Rebuild all name-screen and settings rectangles from the current
         # viewport. This is essential after switching to borderless/fullscreen.
         input_box = pygame.Rect(VIEW_WIDTH // 2 - 180, VIEW_HEIGHT // 2 - 45, 360, 54)
@@ -454,7 +724,7 @@ def main():
         name_resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 173, 220, 54)
         name_quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 173, 220, 54)
         name_mode_options = [pygame.Rect(name_mode_button.x, name_mode_button.bottom + 3 + i * 38, name_mode_button.width, 36) for i in range(len(DISPLAY_MODES))]
-        name_resolution_options = [pygame.Rect(name_resolution_button.x, name_resolution_button.bottom + 3 + i * 34, name_resolution_button.width, 32) for i in range(len(available_resolutions(display_mode)))]
+        name_resolution_options = [pygame.Rect(name_resolution_button.x, name_resolution_button.bottom + 3 + i * 34, name_resolution_button.width, 32) for i in range(len(display_resolutions[display_mode]))]
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 pygame.key.stop_text_input()
@@ -475,25 +745,25 @@ def main():
                 else:
                     ime_composition = ""
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-                if name_settings_open:
+                if display_preview_pending:
+                    _, keep_button, restore_button = display_preview_dialog_rects(
+                        VIEW_WIDTH, VIEW_HEIGHT
+                    )
+                    if keep_button.collidepoint(event.pos):
+                        keep_display_mode_preview()
+                    elif restore_button.collidepoint(event.pos):
+                        restore_display_mode_preview()
+                elif name_settings_open:
                     if name_dropdown_open == "mode" and any(r.collidepoint(event.pos) for r in name_mode_options):
                         chosen = next(i for i, r in enumerate(name_mode_options) if r.collidepoint(event.pos))
-                        display_mode = DISPLAY_MODES[chosen]
-                        allowed = available_resolutions(display_mode)
-                        if selected_resolution not in allowed:
-                            selected_resolution = allowed[0]
-                        resolution_index = allowed.index(selected_resolution)
+                        target_mode = DISPLAY_MODES[chosen]
                         name_dropdown_open = None
-                        screen = apply_display_settings(display_mode, selected_resolution)
-                        _window_handle = pygame.display.get_wm_info().get("window")
+                        begin_display_mode_preview(target_mode)
                     elif name_dropdown_open == "resolution" and any(r.collidepoint(event.pos) for r in name_resolution_options):
                         chosen = next(i for i, r in enumerate(name_resolution_options) if r.collidepoint(event.pos))
-                        allowed = available_resolutions(display_mode)
-                        resolution_index = chosen
-                        selected_resolution = allowed[chosen]
+                        allowed = display_resolutions[display_mode]
+                        apply_resolution_immediately(allowed[chosen])
                         name_dropdown_open = None
-                        screen = apply_display_settings(display_mode, selected_resolution)
-                        _window_handle = pygame.display.get_wm_info().get("window")
                     elif name_mode_button.collidepoint(event.pos):
                         name_dropdown_open = None if name_dropdown_open == "mode" else "mode"
                     elif name_resolution_button.collidepoint(event.pos):
@@ -530,6 +800,9 @@ def main():
                     entering_name = False
                 button_pressed = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                if display_preview_pending:
+                    restore_display_mode_preview()
+                    continue
                 name_settings_open = not name_settings_open
                 name_dropdown_open = None
                 button_pressed = False
@@ -692,7 +965,7 @@ def main():
             screen.blit(mode_caption, mode_caption.get_rect(midleft=(name_settings_panel.x + 65, name_mode_button.centery)))
             screen.blit(resolution_caption, resolution_caption.get_rect(midleft=(name_settings_panel.x + 65, name_resolution_button.centery)))
             mode_value = display_mode
-            resolution_value = f"{selected_resolution[0]} × {selected_resolution[1]}"
+            resolution_value = resolution_label(selected_resolution)
             for rect, label in ((name_mode_button, mode_value), (name_resolution_button, resolution_value)):
                 hovered = rect.collidepoint(mouse_pos)
                 pygame.draw.rect(screen, (65, 85, 115) if hovered else (43, 53, 72), rect, border_radius=8)
@@ -722,9 +995,18 @@ def main():
                 for i, rect in enumerate(name_resolution_options):
                     option_color = (245, 205, 75) if rect.collidepoint(mouse_pos) else (67, 82, 106)
                     pygame.draw.rect(screen, option_color, rect, border_radius=6)
-                    w, h = available_resolutions(display_mode)[i]
-                    txt = small.render(f"{w} × {h}", True, (25, 29, 38) if rect.collidepoint(mouse_pos) else WHITE)
+                    w, h = display_resolutions[display_mode][i]
+                    txt = small.render(resolution_label((w, h)), True, (25, 29, 38) if rect.collidepoint(mouse_pos) else WHITE)
                     screen.blit(txt, txt.get_rect(center=rect.center))
+
+        if display_preview_pending:
+            seconds_left = max(
+                0, int(math.ceil(display_preview_deadline - time.monotonic()))
+            )
+            draw_display_preview_dialog(
+                screen, VIEW_WIDTH, VIEW_HEIGHT, display_mode, selected_resolution,
+                seconds_left, font, small, pygame.mouse.get_pos()
+            )
 
         pygame.display.flip()
 
@@ -862,6 +1144,7 @@ def main():
     while running:
         now = time.monotonic()
         clock.tick(fps_limit)
+        update_display_preview_timeout()
         room_own_snapshot = next((q for q in players if q.get("id") == my_id), None)
         late_join_waiting = bool(
             room_state in ("playing", "results")
@@ -887,7 +1170,7 @@ def main():
         resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 169, 220, 44)
         quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 169, 220, 44)
         game_mode_options = [pygame.Rect(mode_button.x, mode_button.bottom + 3 + i * 38, mode_button.width, 36) for i in range(len(DISPLAY_MODES))]
-        game_resolution_options = [pygame.Rect(resolution_button.x, resolution_button.bottom + 3 + i * 34, resolution_button.width, 32) for i in range(len(available_resolutions(display_mode)))]
+        game_resolution_options = [pygame.Rect(resolution_button.x, resolution_button.bottom + 3 + i * 34, resolution_button.width, 32) for i in range(len(display_resolutions[display_mode]))]
         game_fps_options = [pygame.Rect(fps_button.x, fps_button.bottom + 3 + i * 34, fps_button.width, 32) for i in range(len(FPS_DROPDOWN_OPTIONS))]
 
         # The room uses a wide 16:9 layout: four player slots on the left,
@@ -931,7 +1214,9 @@ def main():
                 send(net, server, {"type": "leave", "id": my_id})
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                if fps_custom_editing:
+                if display_preview_pending:
+                    restore_display_mode_preview()
+                elif fps_custom_editing:
                     fps_custom_editing = False
                     pygame.key.stop_text_input()
                 elif name_editing:
@@ -1036,6 +1321,14 @@ def main():
                             context_target_id = target.get("id")
                             context_menu_pos = event.pos
                         break
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and display_preview_pending:
+                _, keep_button, restore_button = display_preview_dialog_rects(
+                    VIEW_WIDTH, VIEW_HEIGHT
+                )
+                if keep_button.collidepoint(event.pos):
+                    keep_display_mode_preview()
+                elif restore_button.collidepoint(event.pos):
+                    restore_display_mode_preview()
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and settings_open:
                 if fps_custom_editing and fps_button.collidepoint(event.pos):
                     click_x = event.pos[0] - (fps_button.x + 12)
@@ -1050,22 +1343,14 @@ def main():
                         pygame.key.stop_text_input()
                     if game_dropdown_open == "mode" and any(r.collidepoint(event.pos) for r in game_mode_options):
                         chosen = next(i for i, r in enumerate(game_mode_options) if r.collidepoint(event.pos))
-                        display_mode = DISPLAY_MODES[chosen]
-                        allowed = available_resolutions(display_mode)
-                        if selected_resolution not in allowed:
-                            selected_resolution = allowed[0]
-                        resolution_index = allowed.index(selected_resolution)
+                        target_mode = DISPLAY_MODES[chosen]
                         game_dropdown_open = None
-                        screen = apply_display_settings(display_mode, selected_resolution)
-                        window_handle = pygame.display.get_wm_info().get("window")
+                        begin_display_mode_preview(target_mode)
                     elif game_dropdown_open == "resolution" and any(r.collidepoint(event.pos) for r in game_resolution_options):
                         chosen = next(i for i, r in enumerate(game_resolution_options) if r.collidepoint(event.pos))
-                        allowed = available_resolutions(display_mode)
-                        resolution_index = chosen
-                        selected_resolution = allowed[chosen]
+                        allowed = display_resolutions[display_mode]
+                        apply_resolution_immediately(allowed[chosen])
                         game_dropdown_open = None
-                        screen = apply_display_settings(display_mode, selected_resolution)
-                        window_handle = pygame.display.get_wm_info().get("window")
                     elif game_dropdown_open == "fps" and any(r.collidepoint(event.pos) for r in game_fps_options):
                         chosen = next(i for i, r in enumerate(game_fps_options) if r.collidepoint(event.pos))
                         option_label, option_value = FPS_DROPDOWN_OPTIONS[chosen]
@@ -1699,17 +1984,20 @@ def main():
                 label = small.render(p["name"], True, WHITE)
                 screen.blit(label, label.get_rect(center=(sx, sy + player_r + max(10, int(12 * scale)))))
 
-            # Top-left health HUD: translucent backing keeps players visible behind it.
+            # Top-left HUD: measured render FPS on the first row, health directly below.
             hud_x, hud_y = 18, 18
-            hud_w, hud_h = min(360, VIEW_WIDTH - 36), 82
+            hud_w, hud_h = min(360, VIEW_WIDTH - 36), 108
             hud_layer = pygame.Surface((hud_w, hud_h), pygame.SRCALPHA)
             pygame.draw.rect(hud_layer, (8, 12, 19, 125), (0, 0, hud_w, hud_h), border_radius=10)
             screen.blit(hud_layer, (hud_x, hud_y))
-            screen.blit(font.render("血量", True, WHITE), (hud_x + 14, hud_y + 11))
+            measured_fps = clock.get_fps()
+            fps_label = f"FPS: {int(round(measured_fps))}" if measured_fps > 0 else "FPS: --"
+            screen.blit(small.render(fps_label, True, (170, 235, 190)), (hud_x + 14, hud_y + 7))
+            screen.blit(font.render("血量", True, WHITE), (hud_x + 14, hud_y + 39))
             current_hp = max(0, int(own.get("hp", 0))) if own else 0
             maximum_hp = max(1, int(own.get("max_hp", 100))) if own else 100
             hp_ratio = max(0.0, min(1.0, current_hp / maximum_hp))
-            hp_bar_x, hp_bar_y = hud_x + 82, hud_y + 17
+            hp_bar_x, hp_bar_y = hud_x + 82, hud_y + 45
             hp_bar_w, hp_bar_h = max(90, hud_w - 190), 22
             pygame.draw.rect(screen, (220, 225, 232), (hp_bar_x, hp_bar_y, hp_bar_w, hp_bar_h), 2, border_radius=3)
             fill_w = max(0, int((hp_bar_w - 4) * hp_ratio))
@@ -1853,7 +2141,7 @@ def main():
             screen.blit(resolution_caption, resolution_caption.get_rect(midleft=(settings_panel.x + 65, resolution_button.centery)))
             screen.blit(fps_caption, fps_caption.get_rect(midleft=(settings_panel.x + 65, fps_button.centery)))
             mode_value = display_mode
-            resolution_value = f"{selected_resolution[0]} × {selected_resolution[1]}"
+            resolution_value = resolution_label(selected_resolution)
             for rect, label in ((mode_button, mode_value), (resolution_button, resolution_value)):
                 hovered = rect.collidepoint(mouse_pos)
                 pygame.draw.rect(screen, (65, 85, 115) if hovered else (43, 53, 72), rect, border_radius=8)
@@ -1912,8 +2200,8 @@ def main():
                 for i, rect in enumerate(game_resolution_options):
                     option_color = (245, 205, 75) if rect.collidepoint(mouse_pos) else (67, 82, 106)
                     pygame.draw.rect(screen, option_color, rect, border_radius=6)
-                    w, h = available_resolutions(display_mode)[i]
-                    txt = small.render(f"{w} × {h}", True, (25, 29, 38) if rect.collidepoint(mouse_pos) else WHITE)
+                    w, h = display_resolutions[display_mode][i]
+                    txt = small.render(resolution_label((w, h)), True, (25, 29, 38) if rect.collidepoint(mouse_pos) else WHITE)
                     screen.blit(txt, txt.get_rect(center=rect.center))
             elif game_dropdown_open == "fps":
                 for i, rect in enumerate(game_fps_options):
@@ -1925,6 +2213,15 @@ def main():
                     text_color = (25, 29, 38) if hovered else WHITE
                     txt = small.render(label, True, text_color)
                     screen.blit(txt, txt.get_rect(center=rect.center))
+
+        if display_preview_pending:
+            seconds_left = max(
+                0, int(math.ceil(display_preview_deadline - time.monotonic()))
+            )
+            draw_display_preview_dialog(
+                screen, VIEW_WIDTH, VIEW_HEIGHT, display_mode, selected_resolution,
+                seconds_left, font, small, pygame.mouse.get_pos()
+            )
 
         if server_version_warning:
             warning_surface = small.render(server_version_warning, True, (255, 225, 165))
