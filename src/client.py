@@ -189,6 +189,13 @@ def key_binding_pressed(binding, key_state, mouse_buttons):
         return False
 
 
+def key_action_pressed(bindings, action, key_state, mouse_buttons):
+    return any(
+        key_binding_pressed(binding, key_state, mouse_buttons)
+        for binding in bindings.get(action, (None, None))
+    )
+
+
 def key_binding_dialog_rects(view_width, view_height):
     panel = pygame.Rect(view_width // 2 - 320, view_height // 2 - 240, 640, 480)
     slots = {}
@@ -1503,8 +1510,8 @@ def main():
         mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 220, 245, 48)
         resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 144, 245, 48)
         fps_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 91, 245, 48)
-        key_controls_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 154, 245, 42)
-        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 212, 380, 40)
+        key_controls_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 148, 245, 42)
+        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 195, 380, 40)
         save_button = pygame.Rect(VIEW_WIDTH // 2 - 235, VIEW_HEIGHT // 2 + 261, 144, 40)
         cancel_button = pygame.Rect(VIEW_WIDTH // 2 - 72, VIEW_HEIGHT // 2 + 261, 144, 40)
         quit_button = pygame.Rect(VIEW_WIDTH // 2 + 91, VIEW_HEIGHT // 2 + 261, 144, 40)
@@ -2015,16 +2022,11 @@ def main():
             mouse_buttons = pygame.mouse.get_pressed(5)
         except TypeError:
             mouse_buttons = pygame.mouse.get_pressed()
-        def action_pressed(action):
-            return any(
-                key_binding_pressed(binding, key_state, mouse_buttons)
-                for binding in key_bindings.get(action, (None, None))
-            )
-        move_up = has_focus and action_pressed("up")
-        move_down = has_focus and action_pressed("down")
-        move_left = has_focus and action_pressed("left")
-        move_right = has_focus and action_pressed("right")
-        shoot_pressed = has_focus and action_pressed("shoot")
+        move_up = has_focus and key_action_pressed(key_bindings, "up", key_state, mouse_buttons)
+        move_down = has_focus and key_action_pressed(key_bindings, "down", key_state, mouse_buttons)
+        move_left = has_focus and key_action_pressed(key_bindings, "left", key_state, mouse_buttons)
+        move_right = has_focus and key_action_pressed(key_bindings, "right", key_state, mouse_buttons)
+        shoot_pressed = has_focus and key_action_pressed(key_bindings, "shoot", key_state, mouse_buttons)
 
         if my_id and room_state == "playing" and active_in_game and now - last_input > 1.0 / 30.0:
             send(net, server, {
@@ -2655,8 +2657,9 @@ def main():
             screen.blit(cancel_text, cancel_text.get_rect(center=cancel_button.center))
             screen.blit(quit_text, quit_text.get_rect(center=quit_button.center))
 
-            if settings_error:
-                error_text = small.render(settings_error, True, (255, 125, 125))
+            if settings_error or conflicts:
+                error_message = settings_error or "按鍵設定有衝突，請進入按鍵控制修正紅色欄位。"
+                error_text = small.render(error_message, True, (255, 125, 125))
                 screen.blit(
                     error_text,
                     error_text.get_rect(center=(VIEW_WIDTH // 2, save_button.top - 12))
