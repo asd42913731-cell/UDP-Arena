@@ -141,10 +141,18 @@ def current_display_index():
 
 
 def aspect_ratio_label(size):
-    """Return a reduced width:height display ratio such as 16:9 or 5:4."""
+    """Return a familiar monitor ratio, approximating common modes like 1366x768 as 16:9."""
     width, height = (int(size[0]), int(size[1]))
     if width <= 0 or height <= 0:
         return "?"
+    ratio = width / height
+    common_ratios = (
+        (16, 9), (16, 10), (4, 3), (5, 4), (21, 9),
+        (32, 9), (3, 2), (4, 5), (3, 4), (9, 16), (1, 1),
+    )
+    for ratio_width, ratio_height in common_ratios:
+        if abs(ratio - ratio_width / ratio_height) <= 0.025:
+            return f"{ratio_width}:{ratio_height}"
     divisor = math.gcd(width, height)
     return f"{width // divisor}:{height // divisor}"
 
@@ -201,6 +209,10 @@ def available_resolutions(mode, display_index=None):
         }
         if fitting:
             clean = fitting
+        else:
+            safe_width = max(640, min(1280, int(desktop_size[0]) - 32))
+            safe_height = max(480, min(720, int(desktop_size[1]) - 80))
+            clean = {(safe_width, safe_height)}
     if not clean:
         clean = {tuple(desktop_size)} if desktop_size else {DEFAULT_WINDOW_RESOLUTION}
     return sorted(clean, key=lambda size: (size[0] * size[1], size[0], size[1]), reverse=True)
@@ -686,6 +698,39 @@ def main():
         sync_display_window_handles()
         return True
 
+    def refresh_display_resolutions(new_display_index=None):
+        nonlocal display_index, display_resolutions, selected_resolution
+        nonlocal resolution_index, screen
+        if display_preview_pending:
+            restore_display_mode_preview()
+        try:
+            target_index = (
+                current_display_index()
+                if new_display_index is None
+                else max(0, int(new_display_index))
+            )
+        except (TypeError, ValueError):
+            target_index = current_display_index()
+        if target_index == display_index:
+            return
+        display_index = target_index
+        display_resolutions = {
+            mode: available_resolutions(mode, display_index) for mode in DISPLAY_MODES
+        }
+        options = display_resolutions[display_mode]
+        if selected_resolution not in options:
+            selected_resolution = best_matching_resolution(
+                options, selected_resolution
+            )
+            resolution_index = options.index(selected_resolution)
+            try:
+                screen = apply_display_settings(
+                    display_mode, selected_resolution, display_index
+                )
+                sync_display_window_handles()
+            except (pygame.error, OSError, TypeError, ValueError) as exc:
+                print(f"切換螢幕後無法套用解析度：{exc}")
+
     # Name-entry screen with caret and Windows IME composition support.
     name_input = args.name[:16]
     caret_index = len(name_input)
@@ -730,6 +775,8 @@ def main():
                 pygame.key.stop_text_input()
                 pygame.quit()
                 return
+            elif getattr(pygame, "WINDOWDISPLAYCHANGED", None) is not None and event.type == pygame.WINDOWDISPLAYCHANGED:
+                refresh_display_resolutions(getattr(event, "display_index", None))
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if name_settings_open:
                     input_active = False
@@ -1213,6 +1260,8 @@ def main():
                 # The window's top-right X exits immediately.
                 send(net, server, {"type": "leave", "id": my_id})
                 running = False
+            elif getattr(pygame, "WINDOWDISPLAYCHANGED", None) is not None and event.type == pygame.WINDOWDISPLAYCHANGED:
+                refresh_display_resolutions(getattr(event, "display_index", None))
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 if display_preview_pending:
                     restore_display_mode_preview()

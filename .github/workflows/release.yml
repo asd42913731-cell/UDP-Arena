@@ -251,6 +251,8 @@ jobs:
           ]
           assert client.DISPLAY_PREVIEW_SECONDS == 10
           assert client.aspect_ratio_label((1920, 1080)) == "16:9"
+          assert client.aspect_ratio_label((1366, 768)) == "16:9"
+          assert client.aspect_ratio_label((3440, 1440)) == "21:9"
           assert client.aspect_ratio_label((1920, 1200)) == "16:10"
           assert client.aspect_ratio_label((1280, 1024)) == "5:4"
           assert client.aspect_ratio_label((1080, 1350)) == "4:5"
