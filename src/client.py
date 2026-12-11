@@ -1552,18 +1552,46 @@ def main():
                 running = False
             elif getattr(pygame, "WINDOWDISPLAYCHANGED", None) is not None and event.type == pygame.WINDOWDISPLAYCHANGED:
                 refresh_display_resolutions(getattr(event, "display_index", None))
+            elif (event.type == pygame.MOUSEWHEEL and settings_open
+                  and not key_controls_open and game_dropdown_open == "resolution"
+                  and resolution_dropdown_rect.collidepoint(pygame.mouse.get_pos())):
+                max_scroll = max(0, len(display_resolutions[pending_display_mode]) - 5)
+                resolution_scroll_index = max(
+                    0, min(max_scroll, resolution_scroll_index - int(event.y))
+                )
+            elif key_capture_target is not None and event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    key_capture_target = None
+                else:
+                    key_name = pygame.key.name(event.key).strip().lower()
+                    if key_name and key_name != "unknown":
+                        action, slot = key_capture_target
+                        pending_key_bindings[action][slot] = "key:" + key_name
+                        key_capture_target = None
+                        settings_error = ""
+            elif key_capture_target is not None and event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button in (1, 2, 3):
+                    action, slot = key_capture_target
+                    pending_key_bindings[action][slot] = f"mouse:{event.button}"
+                    key_capture_target = None
+                    settings_error = ""
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 if display_preview_pending:
                     restore_display_mode_preview()
+                elif key_controls_open:
+                    key_controls_open = False
+                    key_capture_target = None
+                    settings_error = ""
                 elif fps_custom_editing:
                     fps_custom_editing = False
                     pygame.key.stop_text_input()
                 elif name_editing:
                     commit_room_name()
+                elif settings_open:
+                    # Closing settings without Save discards every staged change.
+                    cancel_settings_edit()
                 else:
-                    # ESC opens settings; pressing it again closes the menu.
-                    settings_open = not settings_open
-                    game_dropdown_open = None
+                    begin_settings_edit()
                     context_target_id = None
             elif event.type == pygame.TEXTINPUT and fps_custom_editing and settings_open:
                 digits = "".join(ch for ch in event.text if ch.isdigit())
@@ -1577,6 +1605,7 @@ def main():
                         fps_custom_buffer = candidate
                         fps_custom_caret_index += len(digits)
                         fps_custom_error = ""
+                        settings_error = ""
             elif event.type == pygame.KEYDOWN and fps_custom_editing and settings_open:
                 if event.key == pygame.K_BACKSPACE and fps_custom_caret_index > 0:
                     fps_custom_buffer = (
@@ -1604,8 +1633,7 @@ def main():
                     if chosen_fps is None:
                         fps_custom_error = "請輸入 15–1000 FPS"
                     else:
-                        fps_limit = chosen_fps
-                        save_fps_limit(fps_limit)
+                        pending_fps_limit = chosen_fps
                         fps_custom_editing = False
                         fps_custom_error = ""
                         pygame.key.stop_text_input()
@@ -1668,6 +1696,20 @@ def main():
                     keep_display_mode_preview()
                 elif restore_button.collidepoint(event.pos):
                     restore_display_mode_preview()
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and key_controls_open:
+                _, key_slots, key_back_button = key_binding_dialog_rects(VIEW_WIDTH, VIEW_HEIGHT)
+                if key_back_button.collidepoint(event.pos):
+                    key_controls_open = False
+                    key_capture_target = None
+                else:
+                    clicked_slot = next(
+                        (slot_key for slot_key, rect in key_slots.items()
+                         if rect.collidepoint(event.pos)),
+                        None
+                    )
+                    if clicked_slot is not None:
+                        key_capture_target = clicked_slot
+                        settings_error = ""
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and settings_open:
                 if fps_custom_editing and fps_button.collidepoint(event.pos):
                     click_x = event.pos[0] - (fps_button.x + 12)
@@ -1680,21 +1722,34 @@ def main():
                         fps_custom_editing = False
                         fps_custom_error = ""
                         pygame.key.stop_text_input()
+
                     if game_dropdown_open == "mode" and any(r.collidepoint(event.pos) for r in game_mode_options):
                         chosen = next(i for i, r in enumerate(game_mode_options) if r.collidepoint(event.pos))
-                        target_mode = DISPLAY_MODES[chosen]
+                        new_mode = DISPLAY_MODES[chosen]
+                        pending_display_mode = new_mode
+                        mode_resolutions = display_resolutions[pending_display_mode]
+                        if pending_resolution not in mode_resolutions:
+                            pending_resolution = best_matching_resolution(
+                                mode_resolutions, pending_resolution
+                            )
+                        selected_index = mode_resolutions.index(pending_resolution)
+                        resolution_scroll_index = max(
+                            0, min(selected_index, max(0, len(mode_resolutions) - 5))
+                        )
                         game_dropdown_open = None
-                        begin_display_mode_preview(target_mode)
                     elif game_dropdown_open == "resolution" and any(r.collidepoint(event.pos) for r in game_resolution_options):
                         chosen = next(i for i, r in enumerate(game_resolution_options) if r.collidepoint(event.pos))
-                        allowed = display_resolutions[display_mode]
-                        apply_resolution_immediately(allowed[chosen])
+                        actual_index = resolution_scroll_index + chosen
+                        allowed = display_resolutions[pending_display_mode]
+                        if 0 <= actual_index < len(allowed):
+                            pending_resolution = allowed[actual_index]
                         game_dropdown_open = None
                     elif game_dropdown_open == "fps" and any(r.collidepoint(event.pos) for r in game_fps_options):
                         chosen = next(i for i, r in enumerate(game_fps_options) if r.collidepoint(event.pos))
                         option_label, option_value = FPS_DROPDOWN_OPTIONS[chosen]
                         game_dropdown_open = None
                         fps_custom_error = ""
+                        settings_error = ""
                         if option_value is None:
                             fps_custom_buffer = ""
                             fps_custom_caret_index = 0
@@ -1705,25 +1760,39 @@ def main():
                                             fps_button.width - 24, fps_button.height - 16)
                             )
                         else:
-                            fps_limit = option_value
+                            pending_fps_limit = option_value
                             fps_custom_editing = False
                             pygame.key.stop_text_input()
-                            save_fps_limit(fps_limit)
                     elif mode_button.collidepoint(event.pos):
                         game_dropdown_open = None if game_dropdown_open == "mode" else "mode"
                     elif resolution_button.collidepoint(event.pos):
-                        game_dropdown_open = None if game_dropdown_open == "resolution" else "resolution"
+                        if game_dropdown_open == "resolution":
+                            game_dropdown_open = None
+                        else:
+                            game_dropdown_open = "resolution"
+                            allowed = display_resolutions[pending_display_mode]
+                            selected_index = allowed.index(pending_resolution)
+                            resolution_scroll_index = max(
+                                0, min(selected_index, max(0, len(allowed) - 5))
+                            )
                     elif fps_button.collidepoint(event.pos):
                         game_dropdown_open = None if game_dropdown_open == "fps" else "fps"
-                    elif resume_button.collidepoint(event.pos):
-                        settings_open = False
+                    elif key_controls_button.collidepoint(event.pos):
+                        key_controls_open = True
                         game_dropdown_open = None
+                        key_capture_target = None
+                    elif save_button.collidepoint(event.pos):
+                        save_settings_edit()
+                    elif cancel_button.collidepoint(event.pos):
+                        cancel_settings_edit()
                     elif change_server_button.collidepoint(event.pos):
-                        # Leave this server cleanly, then switch the existing app back to its Launcher menu.
+                        # Unsaved settings are discarded when leaving this client.
+                        cancel_settings_edit()
                         send(net, server, {"type": "leave", "id": my_id})
                         return_to_launcher_requested = True
                         running = False
                     elif quit_button.collidepoint(event.pos):
+                        cancel_settings_edit()
                         send(net, server, {"type": "leave", "id": my_id})
                         running = False
                     else:
