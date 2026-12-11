@@ -671,13 +671,17 @@ def main():
     pending_server_record = os.environ.pop("UDP_ARENA_PENDING_SERVER", "")
 
     pygame.init()
-    display_mode = DISPLAY_MODES[0]
+    saved_config = load_client_settings()
+    display_mode = saved_config["display_mode"]
     display_index = 0
     display_resolutions = {
         mode: available_resolutions(mode, display_index) for mode in DISPLAY_MODES
     }
-    selected_resolution = best_matching_resolution(
-        display_resolutions[display_mode], DEFAULT_WINDOW_RESOLUTION
+    saved_resolution = tuple(saved_config["resolution"])
+    selected_resolution = (
+        saved_resolution
+        if saved_resolution in display_resolutions[display_mode]
+        else best_matching_resolution(display_resolutions[display_mode], saved_resolution)
     )
     resolution_index = display_resolutions[display_mode].index(selected_resolution)
     screen = apply_display_settings(display_mode, selected_resolution, display_index)
@@ -708,7 +712,11 @@ def main():
         _window_handle = pygame.display.get_wm_info().get("window")
         window_handle = _window_handle
     clock = pygame.time.Clock()
-    fps_limit = load_fps_limit()
+    fps_limit = saved_config["fps_limit"]
+    key_bindings = normalize_key_bindings(saved_config["key_bindings"])
+    fps_sample_started = time.perf_counter()
+    fps_sample_frames = 0
+    fps_display_value = 0
     fps_custom_buffer = ""
     fps_custom_caret_index = 0
     fps_custom_editing = False
@@ -758,7 +766,7 @@ def main():
         _window_handle = handle
         window_handle = handle
 
-    def begin_display_mode_preview(target_mode):
+    def begin_display_mode_preview(target_mode, target_resolution=None):
         nonlocal display_mode, selected_resolution, resolution_index
         nonlocal screen, display_preview_pending, display_preview_original
         nonlocal display_preview_deadline
@@ -769,11 +777,10 @@ def main():
 
         previous_state = (display_mode, selected_resolution, display_index)
         options = display_resolutions[target_mode]
-        target_resolution = (
-            selected_resolution
-            if selected_resolution in options
-            else best_matching_resolution(options, selected_resolution)
-        )
+        if target_resolution is None:
+            target_resolution = selected_resolution
+        if target_resolution not in options:
+            target_resolution = best_matching_resolution(options, target_resolution)
         try:
             new_screen = apply_display_settings(
                 target_mode, target_resolution, display_index
@@ -803,6 +810,7 @@ def main():
         nonlocal display_preview_pending, display_preview_original
         display_preview_pending = False
         display_preview_original = None
+        save_client_settings(display_mode, selected_resolution, fps_limit, key_bindings)
 
     def restore_display_mode_preview():
         nonlocal display_mode, selected_resolution, resolution_index, display_index
@@ -841,6 +849,8 @@ def main():
         display_preview_pending = False
         display_preview_original = None
         sync_display_window_handles()
+        # The user already saved FPS and key preferences; only display settings roll back.
+        save_client_settings(display_mode, selected_resolution, fps_limit, key_bindings)
 
     def update_display_preview_timeout():
         if display_preview_pending and time.monotonic() >= display_preview_deadline:
@@ -862,6 +872,79 @@ def main():
         resolution_index = options.index(target_resolution)
         screen = new_screen
         sync_display_window_handles()
+        return True
+
+    settings_open = False
+    key_controls_open = False
+    key_capture_target = None
+    settings_error = ""
+    game_dropdown_open = None
+    pending_display_mode = display_mode
+    pending_resolution = selected_resolution
+    pending_fps_limit = fps_limit
+    pending_key_bindings = normalize_key_bindings(key_bindings)
+    resolution_scroll_index = 0
+    key_save_conflicts = set()
+
+    def begin_settings_edit():
+        nonlocal settings_open, key_controls_open, key_capture_target, settings_error
+        nonlocal pending_display_mode, pending_resolution, pending_fps_limit
+        nonlocal pending_key_bindings, resolution_scroll_index, game_dropdown_open
+        pending_display_mode = display_mode
+        pending_resolution = selected_resolution
+        pending_fps_limit = fps_limit
+        pending_key_bindings = normalize_key_bindings(key_bindings)
+        key_controls_open = False
+        key_capture_target = None
+        settings_error = ""
+        resolution_scroll_index = display_resolutions[pending_display_mode].index(
+            pending_resolution
+        )
+        game_dropdown_open = None
+        settings_open = True
+
+    def cancel_settings_edit():
+        nonlocal settings_open, key_controls_open, key_capture_target
+        nonlocal settings_error, game_dropdown_open, fps_custom_editing
+        key_controls_open = False
+        key_capture_target = None
+        fps_custom_editing = False
+        settings_error = ""
+        game_dropdown_open = None
+        settings_open = False
+        pygame.key.stop_text_input()
+
+    def save_settings_edit():
+        nonlocal display_mode, selected_resolution, resolution_index, fps_limit
+        nonlocal key_bindings, settings_open, key_controls_open, key_capture_target
+        nonlocal settings_error, game_dropdown_open, display_preview_pending
+        conflicts = keybinding_conflicts(pending_key_bindings)
+        if conflicts:
+            settings_error = "按鍵有衝突，請修正紅色欄位後再儲存。"
+            return False
+
+        mode_changed = pending_display_mode != display_mode
+        resolution_changed = tuple(pending_resolution) != tuple(selected_resolution)
+        if mode_changed:
+            if not begin_display_mode_preview(pending_display_mode, pending_resolution):
+                settings_error = "顯示模式切換失敗，原設定未變更。"
+                return False
+        elif resolution_changed:
+            if not apply_resolution_immediately(pending_resolution):
+                settings_error = "解析度套用失敗，原設定未變更。"
+                return False
+
+        fps_limit = int(pending_fps_limit)
+        key_bindings = normalize_key_bindings(pending_key_bindings)
+        saved = save_client_settings(
+            display_mode, selected_resolution, fps_limit, key_bindings
+        )
+        settings_open = False
+        key_controls_open = False
+        key_capture_target = None
+        settings_error = "" if saved else "設定已套用，但無法寫入設定檔。"
+        game_dropdown_open = None
+        pygame.key.stop_text_input()
         return True
 
     def refresh_display_resolutions(new_display_index=None):
@@ -1246,8 +1329,6 @@ def main():
     last_input = 0.0
     running = True
     return_to_launcher_requested = False
-    settings_open = False
-    game_dropdown_open = None
     room_state = "connecting"
     host_id = None
     room_settings = {"time_limit_min": None, "kill_limit": None}
