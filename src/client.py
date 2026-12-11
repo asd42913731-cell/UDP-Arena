@@ -2534,14 +2534,14 @@ def main():
                 screen.blit(hint, hint.get_rect(center=(VIEW_WIDTH // 2, VIEW_HEIGHT - 28)))
 
         if settings_open:
-            # Dim the game behind a simple pause/settings panel.
+            # Pause/settings panel: values below are staged and do not take effect until Save.
             dim = pygame.Surface((VIEW_WIDTH, VIEW_HEIGHT), pygame.SRCALPHA)
             dim.fill((0, 0, 0, 165))
             screen.blit(dim, (0, 0))
             pygame.draw.rect(screen, (25, 31, 44), settings_panel, border_radius=16)
             pygame.draw.rect(screen, (85, 105, 135), settings_panel, 2, border_radius=16)
             title = big.render("設定", True, WHITE)
-            screen.blit(title, title.get_rect(center=(VIEW_WIDTH // 2, settings_panel.y + 55)))
+            screen.blit(title, title.get_rect(center=(VIEW_WIDTH // 2, settings_panel.y + 43)))
 
             mouse_pos = pygame.mouse.get_pos()
             mode_caption = font.render("顯示模式", True, WHITE)
@@ -2550,8 +2550,9 @@ def main():
             screen.blit(mode_caption, mode_caption.get_rect(midleft=(settings_panel.x + 65, mode_button.centery)))
             screen.blit(resolution_caption, resolution_caption.get_rect(midleft=(settings_panel.x + 65, resolution_button.centery)))
             screen.blit(fps_caption, fps_caption.get_rect(midleft=(settings_panel.x + 65, fps_button.centery)))
-            mode_value = display_mode
-            resolution_value = resolution_label(selected_resolution)
+
+            mode_value = pending_display_mode
+            resolution_value = resolution_label(pending_resolution)
             for rect, label in ((mode_button, mode_value), (resolution_button, resolution_value)):
                 hovered = rect.collidepoint(mouse_pos)
                 pygame.draw.rect(screen, (65, 85, 115) if hovered else (43, 53, 72), rect, border_radius=8)
@@ -2560,23 +2561,35 @@ def main():
                 screen.blit(txt, txt.get_rect(center=rect.center))
 
             fps_hovered = fps_button.collidepoint(mouse_pos)
-            pygame.draw.rect(screen, (65, 85, 115) if fps_hovered and not fps_custom_editing else (43, 53, 72),
-                             fps_button, border_radius=8)
-            pygame.draw.rect(screen, (245, 205, 75) if fps_custom_editing else (125, 145, 175),
-                             fps_button, 2 if fps_custom_editing else 1, border_radius=8)
+            pygame.draw.rect(
+                screen,
+                (65, 85, 115) if fps_hovered and not fps_custom_editing else (43, 53, 72),
+                fps_button, border_radius=8
+            )
+            pygame.draw.rect(
+                screen, (245, 205, 75) if fps_custom_editing else (125, 145, 175),
+                fps_button, 2 if fps_custom_editing else 1, border_radius=8
+            )
             if fps_custom_editing:
                 if fps_custom_buffer:
                     custom_text = font.render(fps_custom_buffer, True, WHITE)
-                    screen.blit(custom_text, (fps_button.x + 12, fps_button.centery - custom_text.get_height() // 2))
-                caret_x = fps_button.x + 12 + font.size(fps_custom_buffer[:fps_custom_caret_index])[0]
+                    screen.blit(
+                        custom_text,
+                        (fps_button.x + 12, fps_button.centery - custom_text.get_height() // 2)
+                    )
+                caret_x = fps_button.x + 12 + font.size(
+                    fps_custom_buffer[:fps_custom_caret_index]
+                )[0]
                 if (pygame.time.get_ticks() // 450) % 2 == 0:
-                    pygame.draw.line(screen, WHITE, (caret_x, fps_button.y + 10),
-                                     (caret_x, fps_button.bottom - 10), 2)
+                    pygame.draw.line(
+                        screen, WHITE, (caret_x, fps_button.y + 10),
+                        (caret_x, fps_button.bottom - 10), 2
+                    )
                 pygame.key.set_text_input_rect(
                     pygame.Rect(caret_x, fps_button.y + 8, 2, fps_button.height - 16)
                 )
             else:
-                fps_value = "無限制" if fps_limit == 0 else f"{fps_limit} FPS"
+                fps_value = "無限制" if pending_fps_limit == 0 else f"{pending_fps_limit} FPS"
                 fps_text = font.render(fps_value, True, WHITE)
                 screen.blit(fps_text, fps_text.get_rect(center=fps_button.center))
 
@@ -2586,43 +2599,183 @@ def main():
             elif fps_custom_editing:
                 fps_hint = small.render("輸入 15–1000，按 Enter 套用，Esc 取消", True, MUTED)
             if fps_hint is not None:
-                screen.blit(fps_hint, fps_hint.get_rect(center=(VIEW_WIDTH // 2, fps_button.bottom + 16)))
-            resume_color = (65, 125, 185) if resume_button.collidepoint(mouse_pos) else (48, 95, 145)
+                screen.blit(
+                    fps_hint,
+                    fps_hint.get_rect(center=(VIEW_WIDTH // 2, fps_button.bottom + 16))
+                )
+
+            key_hovered = key_controls_button.collidepoint(mouse_pos)
+            pygame.draw.rect(
+                screen, (65, 85, 115) if key_hovered else (43, 53, 72),
+                key_controls_button, border_radius=8
+            )
+            pygame.draw.rect(screen, (125, 145, 175), key_controls_button, 1, border_radius=8)
+            key_controls_text = small.render("按鍵控制", True, WHITE)
+            screen.blit(key_controls_text, key_controls_text.get_rect(center=key_controls_button.center))
+
             change_color = (75, 115, 155) if change_server_button.collidepoint(mouse_pos) else (53, 83, 116)
-            quit_color = (175, 65, 75) if quit_button.collidepoint(mouse_pos) else (135, 50, 60)
-            pygame.draw.rect(screen, resume_color, resume_button, border_radius=10)
-            pygame.draw.rect(screen, change_color, change_server_button, border_radius=10)
-            pygame.draw.rect(screen, quit_color, quit_button, border_radius=10)
-            resume_text = small.render("繼續遊戲", True, WHITE)
+            pygame.draw.rect(screen, change_color, change_server_button, border_radius=9)
             change_text = small.render("更改伺服器", True, WHITE)
-            quit_text = small.render("離開遊戲", True, WHITE)
-            screen.blit(resume_text, resume_text.get_rect(center=resume_button.center))
             screen.blit(change_text, change_text.get_rect(center=change_server_button.center))
+
+            conflicts = keybinding_conflicts(pending_key_bindings)
+            save_hovered = save_button.collidepoint(mouse_pos)
+            save_color = (
+                (68, 74, 84) if conflicts
+                else ((65, 145, 100) if save_hovered else (45, 112, 77))
+            )
+            cancel_color = (65, 125, 185) if cancel_button.collidepoint(mouse_pos) else (48, 95, 145)
+            quit_color = (175, 65, 75) if quit_button.collidepoint(mouse_pos) else (135, 50, 60)
+            pygame.draw.rect(screen, save_color, save_button, border_radius=9)
+            pygame.draw.rect(screen, cancel_color, cancel_button, border_radius=9)
+            pygame.draw.rect(screen, quit_color, quit_button, border_radius=9)
+            save_text = small.render("儲存設定", True, WHITE)
+            cancel_text = small.render("取消", True, WHITE)
+            quit_text = small.render("離開遊戲", True, WHITE)
+            screen.blit(save_text, save_text.get_rect(center=save_button.center))
+            screen.blit(cancel_text, cancel_text.get_rect(center=cancel_button.center))
             screen.blit(quit_text, quit_text.get_rect(center=quit_button.center))
-            # Keep the expanded dropdown above the pause-menu buttons.
+
+            if settings_error:
+                error_text = small.render(settings_error, True, (255, 125, 125))
+                screen.blit(
+                    error_text,
+                    error_text.get_rect(center=(VIEW_WIDTH // 2, save_button.top - 12))
+                )
+
+            # Dropdown options are drawn last; resolution list is restricted to five visible rows.
             if game_dropdown_open == "mode":
                 for i, rect in enumerate(game_mode_options):
-                    option_color = (245, 205, 75) if rect.collidepoint(mouse_pos) else (67, 82, 106)
+                    selected = DISPLAY_MODES[i] == pending_display_mode
+                    hovered = rect.collidepoint(mouse_pos)
+                    option_color = (
+                        (245, 205, 75) if hovered
+                        else ((57, 78, 103) if selected else (67, 82, 106))
+                    )
                     pygame.draw.rect(screen, option_color, rect, border_radius=6)
-                    txt = small.render(DISPLAY_MODES[i], True, (25, 29, 38) if rect.collidepoint(mouse_pos) else WHITE)
+                    txt = small.render(
+                        DISPLAY_MODES[i], True,
+                        (25, 29, 38) if hovered else WHITE
+                    )
                     screen.blit(txt, txt.get_rect(center=rect.center))
             elif game_dropdown_open == "resolution":
-                for i, rect in enumerate(game_resolution_options):
-                    option_color = (245, 205, 75) if rect.collidepoint(mouse_pos) else (67, 82, 106)
+                visible_resolutions = display_resolutions[pending_display_mode]
+                for visible_index, rect in enumerate(game_resolution_options):
+                    actual_index = resolution_scroll_index + visible_index
+                    if actual_index >= len(visible_resolutions):
+                        continue
+                    size = visible_resolutions[actual_index]
+                    selected = tuple(size) == tuple(pending_resolution)
+                    hovered = rect.collidepoint(mouse_pos)
+                    option_color = (
+                        (245, 205, 75) if hovered
+                        else ((57, 78, 103) if selected else (67, 82, 106))
+                    )
                     pygame.draw.rect(screen, option_color, rect, border_radius=6)
-                    w, h = display_resolutions[display_mode][i]
-                    txt = small.render(resolution_label((w, h)), True, (25, 29, 38) if rect.collidepoint(mouse_pos) else WHITE)
+                    txt = small.render(
+                        resolution_label(size), True,
+                        (25, 29, 38) if hovered else WHITE
+                    )
                     screen.blit(txt, txt.get_rect(center=rect.center))
+                if len(visible_resolutions) > 5:
+                    scroll_label = small.render(
+                        "滑鼠滾輪瀏覽　"
+                        f"{resolution_scroll_index + 1}–{min(len(visible_resolutions), resolution_scroll_index + 5)} / {len(visible_resolutions)}",
+                        True, MUTED
+                    )
+                    screen.blit(
+                        scroll_label,
+                        scroll_label.get_rect(midtop=(resolution_dropdown_rect.centerx, resolution_dropdown_rect.bottom + 4))
+                    )
             elif game_dropdown_open == "fps":
                 for i, rect in enumerate(game_fps_options):
                     label, option_value = FPS_DROPDOWN_OPTIONS[i]
                     hovered = rect.collidepoint(mouse_pos)
-                    selected = (fps_limit not in FPS_PRESETS) if option_value is None else option_value == fps_limit
-                    option_color = (245, 205, 75) if hovered else ((57, 78, 103) if selected else (67, 82, 106))
+                    selected = (
+                        pending_fps_limit not in FPS_PRESETS
+                        if option_value is None else option_value == pending_fps_limit
+                    )
+                    option_color = (
+                        (245, 205, 75) if hovered
+                        else ((57, 78, 103) if selected else (67, 82, 106))
+                    )
                     pygame.draw.rect(screen, option_color, rect, border_radius=6)
-                    text_color = (25, 29, 38) if hovered else WHITE
-                    txt = small.render(label, True, text_color)
+                    txt = small.render(label, True, (25, 29, 38) if hovered else WHITE)
                     screen.blit(txt, txt.get_rect(center=rect.center))
+
+        if key_controls_open:
+            overlay = pygame.Surface((VIEW_WIDTH, VIEW_HEIGHT), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 135))
+            screen.blit(overlay, (0, 0))
+            key_panel, key_slots, key_back_button = key_binding_dialog_rects(
+                VIEW_WIDTH, VIEW_HEIGHT
+            )
+            pygame.draw.rect(screen, (25, 31, 44), key_panel, border_radius=14)
+            pygame.draw.rect(screen, (95, 120, 155), key_panel, 1, border_radius=14)
+            key_title = big.render("按鍵控制", True, WHITE)
+            screen.blit(key_title, key_title.get_rect(center=(key_panel.centerx, key_panel.y + 42)))
+            screen.blit(
+                small.render("操作", True, MUTED),
+                (key_panel.x + 35, key_panel.y + 82)
+            )
+            screen.blit(
+                small.render("按鍵 1", True, MUTED),
+                (key_panel.x + 245, key_panel.y + 82)
+            )
+            screen.blit(
+                small.render("按鍵 2", True, MUTED),
+                (key_panel.x + 425, key_panel.y + 82)
+            )
+
+            key_conflicts = keybinding_conflicts(pending_key_bindings)
+            for action in KEY_ACTIONS:
+                first_rect = key_slots[(action, 0)]
+                action_label = font.render(KEY_ACTION_LABELS[action], True, WHITE)
+                screen.blit(
+                    action_label,
+                    action_label.get_rect(midleft=(key_panel.x + 35, first_rect.centery))
+                )
+                for slot in range(2):
+                    rect = key_slots[(action, slot)]
+                    hovered = rect.collidepoint(mouse_pos)
+                    is_capturing = key_capture_target == (action, slot)
+                    in_conflict = (action, slot) in key_conflicts
+                    if in_conflict:
+                        fill_color = (145, 48, 58) if not hovered else (175, 58, 68)
+                    elif is_capturing:
+                        fill_color = (67, 91, 125)
+                    else:
+                        fill_color = (57, 70, 91) if hovered else (43, 53, 72)
+                    pygame.draw.rect(screen, fill_color, rect, border_radius=7)
+                    border_color = (255, 105, 115) if in_conflict else (125, 145, 175)
+                    pygame.draw.rect(screen, border_color, rect, 1, border_radius=7)
+                    binding = pending_key_bindings[action][slot]
+                    label = "請輸入按鍵或滑鼠" if is_capturing else key_binding_label(binding)
+                    text_color = WHITE
+                    label_surface = small.render(label, True, text_color)
+                    screen.blit(label_surface, label_surface.get_rect(center=rect.center))
+
+            if key_conflicts:
+                conflict_text = small.render(
+                    "紅色欄位代表按鍵衝突；修正後才能儲存。",
+                    True, (255, 135, 145)
+                )
+            else:
+                conflict_text = small.render(
+                    "點選欄位後，按下想使用的鍵盤按鍵或滑鼠按鈕。",
+                    True, MUTED
+                )
+            screen.blit(
+                conflict_text,
+                conflict_text.get_rect(center=(key_panel.centerx, key_panel.bottom - 90))
+            )
+            back_hovered = key_back_button.collidepoint(mouse_pos)
+            pygame.draw.rect(
+                screen, (65, 125, 185) if back_hovered else (48, 95, 145),
+                key_back_button, border_radius=8
+            )
+            back_text = small.render("返回設定", True, WHITE)
+            screen.blit(back_text, back_text.get_rect(center=key_back_button.center))
 
         if display_preview_pending:
             seconds_left = max(
