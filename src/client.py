@@ -1437,7 +1437,19 @@ def main():
 
     while running:
         now = time.monotonic()
-        clock.tick(fps_limit)
+        if fps_limit > 0:
+            clock.tick_busy_loop(fps_limit)
+        else:
+            clock.tick()
+        fps_sample_frames += 1
+        fps_sample_now = time.perf_counter()
+        fps_sample_elapsed = fps_sample_now - fps_sample_started
+        if fps_sample_elapsed >= 0.5:
+            fps_display_value = int(fps_sample_frames / max(0.001, fps_sample_elapsed))
+            if fps_limit > 0:
+                fps_display_value = min(fps_display_value, fps_limit)
+            fps_sample_frames = 0
+            fps_sample_started = fps_sample_now
         update_display_preview_timeout()
         room_own_snapshot = next((q for q in players if q.get("id") == my_id), None)
         late_join_waiting = bool(
@@ -1455,17 +1467,48 @@ def main():
                 send(net, server, {"type": "join", "name": name})
             last_join = now
 
-        # Settings menu controls (centered in the game window).
-        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 235, 680, 490)
-        mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 124, 245, 48)
-        resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 44, 245, 48)
-        fps_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 36, 245, 48)
-        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 112, 380, 42)
-        resume_button = pygame.Rect(VIEW_WIDTH // 2 - 240, VIEW_HEIGHT // 2 + 169, 220, 44)
-        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 20, VIEW_HEIGHT // 2 + 169, 220, 44)
-        game_mode_options = [pygame.Rect(mode_button.x, mode_button.bottom + 3 + i * 38, mode_button.width, 36) for i in range(len(DISPLAY_MODES))]
-        game_resolution_options = [pygame.Rect(resolution_button.x, resolution_button.bottom + 3 + i * 34, resolution_button.width, 32) for i in range(len(display_resolutions[display_mode]))]
-        game_fps_options = [pygame.Rect(fps_button.x, fps_button.bottom + 3 + i * 34, fps_button.width, 32) for i in range(len(FPS_DROPDOWN_OPTIONS))]
+        # Settings controls use staged values until the player presses Save.
+        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 310, 680, 620)
+        mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 220, 245, 48)
+        resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 144, 245, 48)
+        fps_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 91, 245, 48)
+        key_controls_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 154, 245, 42)
+        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 212, 380, 40)
+        save_button = pygame.Rect(VIEW_WIDTH // 2 - 235, VIEW_HEIGHT // 2 + 261, 144, 40)
+        cancel_button = pygame.Rect(VIEW_WIDTH // 2 - 72, VIEW_HEIGHT // 2 + 261, 144, 40)
+        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 91, VIEW_HEIGHT // 2 + 261, 144, 40)
+        game_mode_options = [
+            pygame.Rect(mode_button.x, mode_button.bottom + 3 + i * 38,
+                        mode_button.width, 36)
+            for i in range(len(DISPLAY_MODES))
+        ]
+        pending_resolutions = display_resolutions[pending_display_mode]
+        resolution_scroll_index = max(
+            0, min(resolution_scroll_index, max(0, len(pending_resolutions) - 5))
+        )
+        visible_resolution_count = min(5, len(pending_resolutions))
+        resolution_menu_height = (
+            visible_resolution_count * 34 + max(0, visible_resolution_count - 1) * 3
+        )
+        resolution_menu_y = resolution_button.bottom + 3
+        if resolution_menu_y + resolution_menu_height > VIEW_HEIGHT - 8:
+            resolution_menu_y = max(8, resolution_button.top - resolution_menu_height - 3)
+        resolution_dropdown_rect = pygame.Rect(
+            resolution_button.x, resolution_menu_y,
+            resolution_button.width, resolution_menu_height
+        )
+        game_resolution_options = [
+            pygame.Rect(
+                resolution_button.x, resolution_menu_y + i * 37,
+                resolution_button.width, 34
+            )
+            for i in range(visible_resolution_count)
+        ]
+        game_fps_options = [
+            pygame.Rect(fps_button.x, fps_button.bottom + 3 + i * 34,
+                        fps_button.width, 32)
+            for i in range(len(FPS_DROPDOWN_OPTIONS))
+        ]
 
         # The room uses a wide 16:9 layout: four player slots on the left,
         # and host-controlled match rules on the right.
@@ -1880,23 +1923,26 @@ def main():
         has_focus = (room_state == "playing" and active_in_game
                      and this_window_is_foreground(window_handle) and not settings_open)
         key_state = pygame.key.get_pressed()
-        if sys.platform == "win32":
-            move_up = has_focus and (physical_key_down(0x57) or physical_key_down(0x26))
-            move_down = has_focus and (physical_key_down(0x53) or physical_key_down(0x28))
-            move_left = has_focus and (physical_key_down(0x41) or physical_key_down(0x25))
-            move_right = has_focus and (physical_key_down(0x44) or physical_key_down(0x27))
-        else:
-            move_up = has_focus and (key_state[pygame.K_w] or key_state[pygame.K_UP])
-            move_down = has_focus and (key_state[pygame.K_s] or key_state[pygame.K_DOWN])
-            move_left = has_focus and (key_state[pygame.K_a] or key_state[pygame.K_LEFT])
-            move_right = has_focus and (key_state[pygame.K_d] or key_state[pygame.K_RIGHT])
+        try:
+            mouse_buttons = pygame.mouse.get_pressed(5)
+        except TypeError:
+            mouse_buttons = pygame.mouse.get_pressed()
+        def action_pressed(action):
+            return any(
+                key_binding_pressed(binding, key_state, mouse_buttons)
+                for binding in key_bindings.get(action, (None, None))
+            )
+        move_up = has_focus and action_pressed("up")
+        move_down = has_focus and action_pressed("down")
+        move_left = has_focus and action_pressed("left")
+        move_right = has_focus and action_pressed("right")
+        shoot_pressed = has_focus and action_pressed("shoot")
 
         if my_id and room_state == "playing" and active_in_game and now - last_input > 1.0 / 30.0:
             send(net, server, {
                 "type": "input", "id": my_id,
                 "keys": {"up": move_up, "down": move_down, "left": move_left,
-                         "right": move_right,
-                         "shoot": has_focus and pygame.mouse.get_pressed()[0]},
+                         "right": move_right, "shoot": shoot_pressed},
                 "aim": aim
             })
             last_input = now
@@ -2286,8 +2332,7 @@ def main():
             hud_layer = pygame.Surface((hud_w, hud_h), pygame.SRCALPHA)
             pygame.draw.rect(hud_layer, (8, 12, 19, 125), (0, 0, hud_w, hud_h), border_radius=10)
             screen.blit(hud_layer, (hud_x, hud_y))
-            measured_fps = clock.get_fps()
-            fps_label = f"FPS: {int(round(measured_fps))}" if measured_fps > 0 else "FPS: --"
+            fps_label = f"FPS: {fps_display_value}" if fps_display_value > 0 else "FPS: --"
             screen.blit(small.render(fps_label, True, (170, 235, 190)), (hud_x + 14, hud_y + 7))
             screen.blit(font.render("血量", True, WHITE), (hud_x + 14, hud_y + 39))
             current_hp = max(0, int(own.get("hp", 0))) if own else 0
