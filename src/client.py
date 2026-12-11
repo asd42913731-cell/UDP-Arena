@@ -1920,7 +1920,7 @@ def main():
                             context_menu_pos = event.pos
                         break
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and unsaved_prompt_open:
-                save_button_dialog, leave_button_dialog = unsaved_settings_dialog_rects(
+                _, save_button_dialog, leave_button_dialog = unsaved_settings_dialog_rects(
                     VIEW_WIDTH, VIEW_HEIGHT
                 )
                 if save_button_dialog.collidepoint(event.pos):
