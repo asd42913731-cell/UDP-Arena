@@ -224,6 +224,72 @@ def resolution_dropdown_layout(anchor_button, view_height, option_count, scroll_
     return dropdown, rows, scroll_index
 
 
+def pace_frame(fps_limit, next_deadline, spin_margin=0.0008):
+    """Pace frame starts with a monotonic deadline; a limited frame never starts early."""
+    now = time.perf_counter()
+    try:
+        target_fps = int(fps_limit)
+    except (TypeError, ValueError):
+        target_fps = 0
+    if target_fps <= 0:
+        return now, now
+
+    period = 1.0 / max(1, target_fps)
+    deadline = max(float(next_deadline or 0.0), now)
+    remaining = deadline - now
+    if remaining > spin_margin:
+        time.sleep(remaining - spin_margin)
+
+    while True:
+        now = time.perf_counter()
+        if now >= deadline:
+            break
+    # Anchor the next deadline to the actual start time. This also accounts for
+    # scheduler oversleep and avoids compensating with an accidentally fast frame.
+    return now, now + period
+
+
+def unsaved_settings_dialog_rects(view_width, view_height):
+    """Compact two-button confirmation for leaving settings with unapplied edits."""
+    center_x, center_y = view_width // 2, view_height // 2
+    panel = pygame.Rect(center_x - 180, center_y - 78, 360, 156)
+    save_button = pygame.Rect(center_x - 138, panel.bottom - 52, 120, 36)
+    leave_button = pygame.Rect(center_x + 18, panel.bottom - 52, 120, 36)
+    return panel, save_button, leave_button
+
+
+def draw_unsaved_settings_dialog(target_screen, view_width, view_height, font, small, mouse_pos):
+    """Draw only the requested title and Save/Leave buttons."""
+    overlay = pygame.Surface((view_width, view_height), pygame.SRCALPHA)
+    overlay.fill((0, 0, 0, 140))
+    target_screen.blit(overlay, (0, 0))
+
+    panel, save_button, leave_button = unsaved_settings_dialog_rects(
+        view_width, view_height
+    )
+    pygame.draw.rect(target_screen, (25, 31, 44), panel, border_radius=12)
+    pygame.draw.rect(target_screen, (105, 130, 165), panel, 1, border_radius=12)
+
+    title = font.render("設定尚未儲存", True, WHITE)
+    target_screen.blit(title, title.get_rect(center=(panel.centerx, panel.y + 42)))
+
+    save_hover = save_button.collidepoint(mouse_pos)
+    leave_hover = leave_button.collidepoint(mouse_pos)
+    pygame.draw.rect(
+        target_screen, (48, 135, 94) if save_hover else (39, 108, 76),
+        save_button, border_radius=7
+    )
+    pygame.draw.rect(
+        target_screen, (165, 67, 78) if leave_hover else (130, 52, 62),
+        leave_button, border_radius=7
+    )
+    save_text = small.render("儲存", True, WHITE)
+    leave_text = small.render("離開", True, WHITE)
+    target_screen.blit(save_text, save_text.get_rect(center=save_button.center))
+    target_screen.blit(leave_text, leave_text.get_rect(center=leave_button.center))
+    return save_button, leave_button
+
+
 CLIENT_BUILD = "dev"
 BG = (20, 24, 34)
 GRID = (34, 41, 55)
@@ -511,7 +577,9 @@ def apply_display_settings(mode, resolution, display_index=0):
     """Apply a supported display mode on the selected monitor and sync the viewport."""
     global VIEW_WIDTH, VIEW_HEIGHT
     flags = 0 if mode == "視窗化" else pygame.FULLSCREEN
-    surface = pygame.display.set_mode(resolution, flags, display=display_index)
+    surface = pygame.display.set_mode(
+        resolution, flags, display=display_index, vsync=0
+    )
     VIEW_WIDTH, VIEW_HEIGHT = surface.get_size()
     return surface
 
@@ -834,6 +902,7 @@ def main():
         display_preview_pending = False
         display_preview_original = None
         save_client_settings(display_mode, selected_resolution, fps_limit, key_bindings)
+        finish_pending_settings_exit()
 
     def restore_display_mode_preview():
         nonlocal display_mode, selected_resolution, resolution_index, display_index
@@ -874,6 +943,7 @@ def main():
         sync_display_window_handles()
         # The user already saved FPS and key preferences; only display settings roll back.
         save_client_settings(display_mode, selected_resolution, fps_limit, key_bindings)
+        finish_pending_settings_exit()
 
     def update_display_preview_timeout():
         if display_preview_pending and time.monotonic() >= display_preview_deadline:
@@ -901,6 +971,8 @@ def main():
     key_controls_open = False
     key_capture_target = None
     key_capture_ignore_mouse_up = False
+    unsaved_prompt_open = False
+    pending_settings_exit_action = None
     settings_error = ""
     game_dropdown_open = None
     pending_display_mode = display_mode
@@ -909,6 +981,76 @@ def main():
     pending_key_bindings = normalize_key_bindings(key_bindings)
     resolution_scroll_index = 0
     key_save_conflicts = set()
+
+    def settings_have_unsaved_changes():
+        if not settings_open:
+            return False
+        candidate_fps = pending_fps_limit
+        if fps_custom_editing:
+            parsed_fps = valid_custom_fps(fps_custom_buffer)
+            if parsed_fps is None:
+                if fps_custom_buffer.strip():
+                    return True
+            else:
+                candidate_fps = parsed_fps
+        return (
+            pending_display_mode != display_mode
+            or tuple(pending_resolution) != tuple(selected_resolution)
+            or int(candidate_fps) != int(fps_limit)
+            or normalize_key_bindings(pending_key_bindings)
+               != normalize_key_bindings(key_bindings)
+        )
+
+    def perform_settings_exit(action):
+        nonlocal running, return_to_launcher_requested
+        if action == "change_server":
+            send(net, server, {"type": "leave", "id": my_id})
+            return_to_launcher_requested = True
+            running = False
+        elif action == "quit":
+            send(net, server, {"type": "leave", "id": my_id})
+            running = False
+
+    def finish_pending_settings_exit():
+        nonlocal pending_settings_exit_action
+        action = pending_settings_exit_action
+        pending_settings_exit_action = None
+        if action is not None:
+            perform_settings_exit(action)
+
+    def request_settings_exit(action):
+        nonlocal unsaved_prompt_open, pending_settings_exit_action
+        if settings_open and settings_have_unsaved_changes():
+            pending_settings_exit_action = action
+            unsaved_prompt_open = True
+            game_dropdown_open = None
+            return
+        cancel_settings_edit()
+        perform_settings_exit(action)
+
+    def discard_settings_and_exit():
+        nonlocal unsaved_prompt_open, pending_settings_exit_action
+        action = pending_settings_exit_action
+        unsaved_prompt_open = False
+        pending_settings_exit_action = None
+        cancel_settings_edit()
+        if action is not None:
+            perform_settings_exit(action)
+
+    def save_settings_and_exit():
+        nonlocal unsaved_prompt_open, pending_settings_exit_action
+        action = pending_settings_exit_action
+        unsaved_prompt_open = False
+        if not save_settings_edit():
+            pending_settings_exit_action = None
+            return
+        if display_preview_pending:
+            # Complete the exit only after the 10-second display preview is kept or reverted.
+            pending_settings_exit_action = action
+        else:
+            pending_settings_exit_action = None
+            if action is not None:
+                perform_settings_exit(action)
 
     def begin_settings_edit():
         nonlocal settings_open, key_controls_open, key_capture_target, settings_error
@@ -1486,19 +1628,14 @@ def main():
         name_editing = False
         pygame.key.stop_text_input()
 
+    next_frame_deadline = 0.0
+    fps_sample_started = time.perf_counter()
+    fps_sample_frames = 0
     while running:
+        frame_started_at, next_frame_deadline = pace_frame(
+            fps_limit, next_frame_deadline
+        )
         now = time.monotonic()
-        if fps_limit > 0:
-            clock.tick_busy_loop(fps_limit)
-        else:
-            clock.tick()
-        fps_sample_frames += 1
-        fps_sample_now = time.perf_counter()
-        fps_sample_elapsed = fps_sample_now - fps_sample_started
-        if fps_sample_elapsed >= 0.5:
-            fps_display_value = int(fps_sample_frames / max(0.001, fps_sample_elapsed))
-            fps_sample_frames = 0
-            fps_sample_started = fps_sample_now
         update_display_preview_timeout()
         room_own_snapshot = next((q for q in players if q.get("id") == my_id), None)
         late_join_waiting = bool(
@@ -1584,9 +1721,11 @@ def main():
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                # The window's top-right X exits immediately.
-                send(net, server, {"type": "leave", "id": my_id})
-                running = False
+                if settings_open and settings_have_unsaved_changes():
+                    request_settings_exit("quit")
+                else:
+                    cancel_settings_edit()
+                    perform_settings_exit("quit")
             elif getattr(pygame, "WINDOWDISPLAYCHANGED", None) is not None and event.type == pygame.WINDOWDISPLAYCHANGED:
                 refresh_display_resolutions(getattr(event, "display_index", None))
             elif (event.type == pygame.MOUSEWHEEL and settings_open
@@ -1606,6 +1745,19 @@ def main():
                         pending_key_bindings[action][slot] = "key:" + key_name
                         key_capture_target = None
                         settings_error = ""
+            elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 3
+                  and key_controls_open and key_capture_target is None):
+                _, key_slots, _ = key_binding_dialog_rects(VIEW_WIDTH, VIEW_HEIGHT)
+                clicked_slot = next(
+                    (slot_key for slot_key, rect in key_slots.items()
+                     if rect.collidepoint(event.pos)),
+                    None
+                )
+                if clicked_slot is not None:
+                    action, slot = clicked_slot
+                    pending_key_bindings[action][slot] = None
+                    key_capture_ignore_mouse_up = True
+                    settings_error = ""
             elif key_capture_target is not None and event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button in (1, 2, 3):
                     action, slot = key_capture_target
@@ -1614,7 +1766,10 @@ def main():
                     key_capture_ignore_mouse_up = True
                     settings_error = ""
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                if display_preview_pending:
+                if unsaved_prompt_open:
+                    # ESC on the two-button prompt is equivalent to choosing Leave.
+                    discard_settings_and_exit()
+                elif display_preview_pending:
                     restore_display_mode_preview()
                 elif key_controls_open:
                     key_controls_open = False
@@ -1627,8 +1782,7 @@ def main():
                 elif name_editing:
                     commit_room_name()
                 elif settings_open:
-                    # Closing settings without Save discards every staged change.
-                    cancel_settings_edit()
+                    request_settings_exit("close")
                 else:
                     begin_settings_edit()
                     context_target_id = None
@@ -1727,6 +1881,14 @@ def main():
                             context_target_id = target.get("id")
                             context_menu_pos = event.pos
                         break
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and unsaved_prompt_open:
+                save_button_dialog, leave_button_dialog = unsaved_settings_dialog_rects(
+                    VIEW_WIDTH, VIEW_HEIGHT
+                )
+                if save_button_dialog.collidepoint(event.pos):
+                    save_settings_and_exit()
+                elif leave_button_dialog.collidepoint(event.pos):
+                    discard_settings_and_exit()
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and display_preview_pending:
                 _, keep_button, restore_button = display_preview_dialog_rects(
                     VIEW_WIDTH, VIEW_HEIGHT
@@ -1828,17 +1990,11 @@ def main():
                     elif save_button.collidepoint(event.pos):
                         save_settings_edit()
                     elif cancel_button.collidepoint(event.pos):
-                        cancel_settings_edit()
+                        request_settings_exit("close")
                     elif change_server_button.collidepoint(event.pos):
-                        # Unsaved settings are discarded when leaving this client.
-                        cancel_settings_edit()
-                        send(net, server, {"type": "leave", "id": my_id})
-                        return_to_launcher_requested = True
-                        running = False
+                        request_settings_exit("change_server")
                     elif quit_button.collidepoint(event.pos):
-                        cancel_settings_edit()
-                        send(net, server, {"type": "leave", "id": my_id})
-                        running = False
+                        request_settings_exit("quit")
                     else:
                         game_dropdown_open = None
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and not settings_open:
@@ -2834,7 +2990,19 @@ def main():
             pygame.draw.rect(screen, (190, 135, 65), warning_rect, 1, border_radius=8)
             screen.blit(warning_surface, warning_surface.get_rect(center=warning_rect.center))
 
+        if unsaved_prompt_open:
+            draw_unsaved_settings_dialog(
+                screen, VIEW_WIDTH, VIEW_HEIGHT, font, small, pygame.mouse.get_pos()
+            )
+
         pygame.display.flip()
+        fps_sample_frames += 1
+        fps_sample_now = time.perf_counter()
+        fps_sample_elapsed = fps_sample_now - fps_sample_started
+        if fps_sample_elapsed >= 0.5:
+            fps_display_value = int(fps_sample_frames / max(0.001, fps_sample_elapsed))
+            fps_sample_frames = 0
+            fps_sample_started = fps_sample_now
 
     try:
         send(net, server, {"type": "leave", "id": my_id})
