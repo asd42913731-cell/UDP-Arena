@@ -189,8 +189,21 @@ jobs:
             'FPS_PRESETS = (60, 90, 144, 0)',
             'FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))',
             ('CLIENT_BUILD = "' + $env:RELEASE_TAG + '"'),
-            'clock.tick_busy_loop(fps_limit)',
+            'def pace_frame(fps_limit, next_deadline, spin_margin=0.0008):',
+            'def fps_from_sample(frame_count, elapsed_seconds):',
             'fps_sample_elapsed >= 0.5',
+            'vsync=0',
+            'def unsaved_settings_dialog_rects(view_width, view_height):',
+            'def draw_unsaved_settings_dialog(',
+            'def settings_have_unsaved_changes():',
+            'def request_settings_exit(action):',
+            'def save_settings_and_exit():',
+            'pending_key_bindings[action][slot] = None',
+            'request_settings_exit("close")',
+            'request_settings_exit("change_server")',
+            'request_settings_exit("quit")',
+            'unsaved_prompt_open',
+
             'DISPLAY_PREVIEW_SECONDS = 10',
             'def aspect_ratio_label(size):',
             'def available_resolutions(mode, display_index=None):',
@@ -253,12 +266,14 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install --upgrade pip pygame==2.6.1 pyinstaller
 
-      - name: Run display, settings, keybinding, FPS, bullet-owner, bullet-damage, and powerup-distance tests
+      - name: Run display, settings, keybinding, FPS pacing, unsaved prompt, bullet-owner, bullet-damage, and powerup-distance tests
         shell: pwsh
         run: |
           $validation = @'
           import math
           import random
+          import time
+          import pathlib
           import client
           import server
 
@@ -267,6 +282,38 @@ jobs:
               "60 FPS", "90 FPS", "144 FPS", "無限制", "自訂"
           ]
           assert client.DISPLAY_PREVIEW_SECONDS == 10
+
+          # Every paced frame starts at least one target period after the preceding frame.
+          # Use several presets and a custom value; unlimited mode must not wait.
+          for target_fps in (60, 90, 144, 275):
+              next_deadline = 0.0
+              starts = []
+              for _ in range(5):
+                  frame_start, next_deadline = client.pace_frame(target_fps, next_deadline)
+                  starts.append(frame_start)
+              minimum_period = 1.0 / target_fps
+              assert all(
+                  (current - previous) >= minimum_period - 0.00001
+                  for previous, current in zip(starts, starts[1:])
+              ), (target_fps, starts)
+          assert client.fps_from_sample(73, 0.5) == 144
+          assert client.fps_from_sample(1, 0.5) == 0
+          unlimited_start = time.perf_counter()
+          unlimited_frame, unlimited_deadline = client.pace_frame(0, 0.0)
+          assert unlimited_frame >= unlimited_start
+          assert unlimited_deadline == unlimited_frame
+
+          # The unsaved prompt is compact and has exactly the two requested actions.
+          prompt_panel, prompt_save, prompt_leave = client.unsaved_settings_dialog_rects(1280, 720)
+          assert prompt_panel.size == (360, 156)
+          assert prompt_save.size == (120, 36) and prompt_leave.size == (120, 36)
+          assert prompt_panel.contains(prompt_save) and prompt_panel.contains(prompt_leave)
+          client_source = pathlib.Path(client.__file__).read_text(encoding="utf-8")
+          assert "設定尚未儲存" in client_source
+          assert 'small.render("儲存", True, WHITE)' in client_source
+          assert 'small.render("離開", True, WHITE)' in client_source
+          assert "繼續編輯" not in client_source
+
           # Scrollable resolution dropdown keeps exactly five entries visible and clamps its offset.
           resolution_button = __import__("pygame").Rect(520, 250, 245, 48)
           dropdown, rows, scroll = client.resolution_dropdown_layout(
@@ -288,6 +335,8 @@ jobs:
           conflicting["shoot"][1] = "key:w"
           conflicts = client.keybinding_conflicts(conflicting)
           assert ("up", 0) in conflicts and ("shoot", 1) in conflicts
+          conflicting["shoot"][1] = None
+          assert not client.keybinding_conflicts(conflicting)
           assert client.key_binding_label("mouse:1") == "滑鼠左鍵"
           assert client.key_binding_label("mouse:3") == "滑鼠右鍵"
           key_panel, key_slots, key_back = client.key_binding_dialog_rects(1280, 720)
@@ -358,7 +407,7 @@ jobs:
           assert server.bullets and server.bullets[0].get("owner") == pid
           state = server.snapshot(1000.0)
           assert state["bullets"] and state["bullets"][0].get("owner") == pid
-          print("Passed: five-row resolution scrolling, display preview, staged settings, keybinding conflicts/capture labels, FPS sampling/limits, bullet ownership, bullet damage, and powerup spacing.")
+          print("Passed: five-row resolution scrolling, display preview, staged/unsaved settings, right-click binding clear, key conflicts, precise FPS frame pacing and measurement, bullet ownership/damage, and powerup spacing.")
           '@
           $validation | Set-Content -Encoding utf8 'validate_release.py'
           python validate_release.py
