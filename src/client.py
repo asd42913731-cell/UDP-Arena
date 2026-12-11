@@ -1639,10 +1639,21 @@ def main():
         pygame.key.stop_text_input()
 
     next_frame_deadline = 0.0
+    fps_pacing_limit = fps_limit
+    frame_started_at = time.perf_counter()
     fps_sample_started = time.perf_counter()
     fps_sample_first_frame_at = None
     fps_sample_frames = 0
     while running:
+        if fps_limit != fps_pacing_limit:
+            fps_pacing_limit = fps_limit
+            next_frame_deadline = (
+                frame_started_at + 1.0 / fps_limit if fps_limit > 0 else 0.0
+            )
+            fps_sample_started = time.perf_counter()
+            fps_sample_first_frame_at = None
+            fps_sample_frames = 0
+            fps_display_value = 0
         frame_started_at, next_frame_deadline = pace_frame(
             fps_limit, next_frame_deadline
         )
@@ -2986,7 +2997,7 @@ def main():
                 )
             else:
                 conflict_text = small.render(
-                    "點選欄位後，按下想使用的鍵盤按鍵或滑鼠按鈕。",
+                    "左鍵點選欄位設定；右鍵點擊欄位移除按鍵。",
                     True, MUTED
                 )
             screen.blit(
