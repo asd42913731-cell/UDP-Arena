@@ -943,10 +943,20 @@ def main():
         nonlocal display_mode, selected_resolution, resolution_index, fps_limit
         nonlocal key_bindings, settings_open, key_controls_open, key_capture_target
         nonlocal settings_error, game_dropdown_open, display_preview_pending
+        nonlocal fps_custom_editing, pending_fps_limit
         conflicts = keybinding_conflicts(pending_key_bindings)
         if conflicts:
             settings_error = "按鍵有衝突，請修正紅色欄位後再儲存。"
             return False
+        if fps_custom_editing:
+            chosen_fps = valid_custom_fps(fps_custom_buffer)
+            if chosen_fps is None:
+                fps_custom_error = "請輸入 15–1000 FPS"
+                settings_error = fps_custom_error
+                return False
+            pending_fps_limit = chosen_fps
+            fps_custom_editing = False
+            pygame.key.stop_text_input()
 
         mode_changed = pending_display_mode != display_mode
         resolution_changed = tuple(pending_resolution) != tuple(selected_resolution)
@@ -1511,11 +1521,11 @@ def main():
         mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 185, 245, 48)
         resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 110, 245, 48)
         fps_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 35, 245, 48)
-        key_controls_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 30, 245, 42)
-        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 112, 380, 40)
-        save_button = pygame.Rect(VIEW_WIDTH // 2 - 235, VIEW_HEIGHT // 2 + 225, 144, 40)
-        cancel_button = pygame.Rect(VIEW_WIDTH // 2 - 72, VIEW_HEIGHT // 2 + 225, 144, 40)
-        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 91, VIEW_HEIGHT // 2 + 225, 144, 40)
+        key_controls_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 62, 245, 42)
+        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 142, 380, 40)
+        save_button = pygame.Rect(VIEW_WIDTH // 2 - 235, VIEW_HEIGHT // 2 + 230, 144, 40)
+        cancel_button = pygame.Rect(VIEW_WIDTH // 2 - 72, VIEW_HEIGHT // 2 + 230, 144, 40)
+        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 91, VIEW_HEIGHT // 2 + 230, 144, 40)
         game_mode_options = [
             pygame.Rect(mode_button.x, mode_button.bottom + 3 + i * 38,
                         mode_button.width, 36)
