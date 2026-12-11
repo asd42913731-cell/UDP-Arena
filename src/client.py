@@ -151,7 +151,8 @@ def aspect_ratio_label(size):
         (32, 9), (3, 2), (4, 5), (3, 4), (9, 16), (1, 1),
     )
     for ratio_width, ratio_height in common_ratios:
-        if abs(ratio - ratio_width / ratio_height) <= 0.025:
+        target_ratio = ratio_width / ratio_height
+        if abs(ratio - target_ratio) / target_ratio <= 0.025:
             return f"{ratio_width}:{ratio_height}"
     divisor = math.gcd(width, height)
     return f"{width // divisor}:{height // divisor}"
@@ -210,9 +211,10 @@ def available_resolutions(mode, display_index=None):
         if fitting:
             clean = fitting
         else:
-            safe_width = max(640, min(1280, int(desktop_size[0]) - 32))
-            safe_height = max(480, min(720, int(desktop_size[1]) - 80))
-            clean = {(safe_width, safe_height)}
+            safe_width = max(320, int(desktop_size[0]) - 32)
+            safe_height = max(240, int(desktop_size[1]) - 80)
+            scale = min(1.0, safe_width / 1280.0, safe_height / 720.0)
+            clean = {(max(320, int(1280 * scale)), max(240, int(720 * scale)))}
     if not clean:
         clean = {tuple(desktop_size)} if desktop_size else {DEFAULT_WINDOW_RESOLUTION}
     return sorted(clean, key=lambda size: (size[0] * size[1], size[0], size[1]), reverse=True)
