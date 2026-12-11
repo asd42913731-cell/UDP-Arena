@@ -189,7 +189,7 @@ jobs:
             'FPS_PRESETS = (60, 90, 144, 0)',
             'FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))',
             ('CLIENT_BUILD = "' + $env:RELEASE_TAG + '"'),
-            'def pace_frame(fps_limit, next_deadline, spin_margin=0.0008):',
+            'def pace_frame(fps_limit, next_deadline, spin_margin=0.0012):',
             'def fps_from_sample(frame_count, elapsed_seconds):',
             'fps_sample_elapsed >= 0.5',
             'vsync=0',

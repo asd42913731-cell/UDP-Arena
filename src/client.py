@@ -224,7 +224,7 @@ def resolution_dropdown_layout(anchor_button, view_height, option_count, scroll_
     return dropdown, rows, scroll_index
 
 
-def pace_frame(fps_limit, next_deadline, spin_margin=0.0008):
+def pace_frame(fps_limit, next_deadline, spin_margin=0.0012):
     """Pace frame starts with a monotonic deadline; a limited frame never starts early."""
     now = time.perf_counter()
     try:
