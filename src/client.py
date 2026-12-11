@@ -2034,7 +2034,8 @@ def main():
             own_sx, own_sy = VIEW_WIDTH / 2, VIEW_HEIGHT / 2
         aim = math.atan2(mouse_y - own_sy, mouse_x - own_sx)
         has_focus = (room_state == "playing" and active_in_game
-                     and this_window_is_foreground(window_handle) and not settings_open)
+                     and this_window_is_foreground(window_handle)
+                     and not settings_open and not display_preview_pending)
         key_state = pygame.key.get_pressed()
         try:
             mouse_buttons = pygame.mouse.get_pressed(5)
