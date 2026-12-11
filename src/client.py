@@ -900,6 +900,7 @@ def main():
     settings_open = False
     key_controls_open = False
     key_capture_target = None
+    key_capture_ignore_mouse_up = False
     settings_error = ""
     game_dropdown_open = None
     pending_display_mode = display_mode
@@ -1506,15 +1507,15 @@ def main():
             last_join = now
 
         # Settings controls use staged values until the player presses Save.
-        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 310, 680, 620)
-        mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 220, 245, 48)
-        resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 144, 245, 48)
-        fps_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 91, 245, 48)
-        key_controls_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 148, 245, 42)
-        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 195, 380, 40)
-        save_button = pygame.Rect(VIEW_WIDTH // 2 - 235, VIEW_HEIGHT // 2 + 261, 144, 40)
-        cancel_button = pygame.Rect(VIEW_WIDTH // 2 - 72, VIEW_HEIGHT // 2 + 261, 144, 40)
-        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 91, VIEW_HEIGHT // 2 + 261, 144, 40)
+        settings_panel = pygame.Rect(VIEW_WIDTH // 2 - 340, VIEW_HEIGHT // 2 - 280, 680, 560)
+        mode_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 185, 245, 48)
+        resolution_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 110, 245, 48)
+        fps_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 - 35, 245, 48)
+        key_controls_button = pygame.Rect(VIEW_WIDTH // 2 + 45, VIEW_HEIGHT // 2 + 30, 245, 42)
+        change_server_button = pygame.Rect(VIEW_WIDTH // 2 - 190, VIEW_HEIGHT // 2 + 112, 380, 40)
+        save_button = pygame.Rect(VIEW_WIDTH // 2 - 235, VIEW_HEIGHT // 2 + 225, 144, 40)
+        cancel_button = pygame.Rect(VIEW_WIDTH // 2 - 72, VIEW_HEIGHT // 2 + 225, 144, 40)
+        quit_button = pygame.Rect(VIEW_WIDTH // 2 + 91, VIEW_HEIGHT // 2 + 225, 144, 40)
         game_mode_options = [
             pygame.Rect(mode_button.x, mode_button.bottom + 3 + i * 38,
                         mode_button.width, 36)
@@ -1600,6 +1601,7 @@ def main():
                     action, slot = key_capture_target
                     pending_key_bindings[action][slot] = f"mouse:{event.button}"
                     key_capture_target = None
+                    key_capture_ignore_mouse_up = True
                     settings_error = ""
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 if display_preview_pending:
@@ -1607,6 +1609,7 @@ def main():
                 elif key_controls_open:
                     key_controls_open = False
                     key_capture_target = None
+                    key_capture_ignore_mouse_up = False
                     settings_error = ""
                 elif fps_custom_editing:
                     fps_custom_editing = False
@@ -1722,8 +1725,13 @@ def main():
                     keep_display_mode_preview()
                 elif restore_button.collidepoint(event.pos):
                     restore_display_mode_preview()
-            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and key_controls_open:
+            elif event.type == pygame.MOUSEBUTTONUP and event.button in (1, 2, 3) and key_controls_open:
+                if key_capture_ignore_mouse_up:
+                    key_capture_ignore_mouse_up = False
+                    continue
                 _, key_slots, key_back_button = key_binding_dialog_rects(VIEW_WIDTH, VIEW_HEIGHT)
+                if event.button != 1:
+                    continue
                 if key_back_button.collidepoint(event.pos):
                     key_controls_open = False
                     key_capture_target = None

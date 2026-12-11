@@ -210,6 +210,7 @@ jobs:
             'def load_client_settings():',
             'def save_client_settings(display_mode, resolution, fps_limit, key_bindings):',
             'key_capture_target is not None',
+            'key_capture_ignore_mouse_up = True',
             'resolution_scroll_index - int(event.y)',
             'begin_display_mode_preview(target_mode)',
             'def valid_custom_fps(value):',
