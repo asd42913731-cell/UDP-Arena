@@ -189,8 +189,8 @@ jobs:
             'FPS_PRESETS = (60, 90, 144, 0)',
             'FPS_DROPDOWN_OPTIONS = (("60 FPS", 60), ("90 FPS", 90), ("144 FPS", 144), ("無限制", 0), ("自訂", None))',
             ('CLIENT_BUILD = "' + $env:RELEASE_TAG + '"'),
-            'clock.tick(fps_limit)',
-            'clock.get_fps()',
+            'clock.tick_busy_loop(fps_limit)',
+            'fps_sample_elapsed >= 0.5',
             'DISPLAY_PREVIEW_SECONDS = 10',
             'def aspect_ratio_label(size):',
             'def available_resolutions(mode, display_index=None):',
@@ -199,6 +199,18 @@ jobs:
             'def refresh_display_resolutions(new_display_index=None):',
             'def display_preview_dialog_rects(view_width, view_height):',
             'def draw_display_preview_dialog(',
+            'def resolution_dropdown_layout(anchor_button, view_height, option_count, scroll_index):',
+            'pygame.MOUSEWHEEL',
+            'def save_settings_edit():',
+            'def cancel_settings_edit():',
+            'def keybinding_conflicts(bindings):',
+            'def key_binding_pressed(binding, key_state, mouse_buttons):',
+            'def key_action_pressed(bindings, action, key_state, mouse_buttons):',
+            'def key_binding_dialog_rects(view_width, view_height):',
+            'def load_client_settings():',
+            'def save_client_settings(display_mode, resolution, fps_limit, key_bindings):',
+            'key_capture_target is not None',
+            'resolution_scroll_index - int(event.y)',
             'begin_display_mode_preview(target_mode)',
             'def valid_custom_fps(value):',
             'game_dropdown_open == "fps"',
@@ -239,7 +251,7 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install --upgrade pip pygame==2.6.1 pyinstaller
 
-      - name: Run display, FPS, bullet-owner, bullet-damage, and powerup-distance runtime tests
+      - name: Run display, settings, keybinding, FPS, bullet-owner, bullet-damage, and powerup-distance tests
         shell: pwsh
         run: |
           $validation = @'
@@ -253,6 +265,34 @@ jobs:
               "60 FPS", "90 FPS", "144 FPS", "無限制", "自訂"
           ]
           assert client.DISPLAY_PREVIEW_SECONDS == 10
+          # Scrollable resolution dropdown keeps exactly five entries visible and clamps its offset.
+          resolution_button = __import__("pygame").Rect(520, 250, 245, 48)
+          dropdown, rows, scroll = client.resolution_dropdown_layout(
+              resolution_button, 720, 17, 0
+          )
+          assert len(rows) == 5
+          assert all(row.height == 34 and row.bottom <= 720 for row in rows)
+          _, bottom_rows, bottom_scroll = client.resolution_dropdown_layout(
+              __import__("pygame").Rect(520, 650, 245, 48), 720, 17, 99
+          )
+          assert len(bottom_rows) == 5 and bottom_scroll == 12
+          assert dropdown.bottom <= 712
+
+          # Default two-slot controls and key conflict detection.
+          assert client.DEFAULT_KEY_BINDINGS["shoot"] == ["mouse:1", None]
+          assert client.DEFAULT_KEY_BINDINGS["up"] == ["key:w", "key:up"]
+          assert not client.keybinding_conflicts(client.DEFAULT_KEY_BINDINGS)
+          conflicting = client.normalize_key_bindings(client.DEFAULT_KEY_BINDINGS)
+          conflicting["shoot"][1] = "key:w"
+          conflicts = client.keybinding_conflicts(conflicting)
+          assert ("up", 0) in conflicts and ("shoot", 1) in conflicts
+          assert client.key_binding_label("mouse:1") == "滑鼠左鍵"
+          assert client.key_binding_label("mouse:3") == "滑鼠右鍵"
+          key_panel, key_slots, key_back = client.key_binding_dialog_rects(1280, 720)
+          assert key_panel.size == (640, 480)
+          assert len(key_slots) == 10
+          assert key_back.size == (156, 36)
+
           assert client.aspect_ratio_label((1920, 1080)) == "16:9"
           assert client.aspect_ratio_label((1366, 768)) == "16:9"
           assert client.aspect_ratio_label((3440, 1440)) == "21:9"
@@ -316,7 +356,7 @@ jobs:
           assert server.bullets and server.bullets[0].get("owner") == pid
           state = server.snapshot(1000.0)
           assert state["bullets"] and state["bullets"][0].get("owner") == pid
-          print("Passed: FPS options/custom values, bullet ownership through snapshot, 150–260 spawn annulus, 150 minimum to every active player, unchanged pickup radius.")
+          print("Passed: five-row resolution scrolling, display preview, staged settings, keybinding conflicts/capture labels, FPS sampling/limits, bullet ownership, bullet damage, and powerup spacing.")
           '@
           $validation | Set-Content -Encoding utf8 'validate_release.py'
           python validate_release.py
